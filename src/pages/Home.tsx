@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Search,
@@ -8,7 +8,8 @@ import {
   Sprout,
   MapPin,
   CheckCircle2,
-  AlertTriangle
+  AlertTriangle,
+  Tag
 } from 'lucide-react';
 import { CATEGORIES, Product } from '../lib/data';
 import { useStore } from '../context/StoreContext';
@@ -16,31 +17,8 @@ import { ProductCard } from '../components/ProductCard';
 import { Sidebar } from '../components/Sidebar';
 import { AppLogo } from '../components/AppLogo';
 import { PushPermissionBanner } from '../components/PushPermissionBanner';
+import { CustomerBannerSlider } from '../components/CustomerBannerSlider';
 import { useToast } from '../context/ToastContext';
-
-const BANNER_PALETTES = [
-  {
-    bg: 'bg-orange-100',
-    text: 'text-orange-900',
-    accent: 'bg-orange-500',
-    image:
-      'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&q=80&w=200'
-  },
-  {
-    bg: 'bg-red-100',
-    text: 'text-red-900',
-    accent: 'bg-red-500',
-    image:
-      'https://images.unsplash.com/photo-1610832958506-aa56368176cf?auto=format&fit=crop&q=80&w=200'
-  },
-  {
-    bg: 'bg-green-100',
-    text: 'text-green-900',
-    accent: 'bg-green-600',
-    image:
-      'https://images.unsplash.com/photo-1576045057995-568f588f82fb?auto=format&fit=crop&q=80&w=200'
-  }
-];
 
 const FRESH_ARRIVALS_CATEGORY = 'Fresh Arrivals';
 
@@ -94,7 +72,6 @@ export const Home = () => {
     checkPincodeServiceability
   } = useStore();
   const { showToast } = useToast();
-  const [currentBanner, setCurrentBanner] = useState(0);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [pinDraft, setPinDraft] = useState(selectedPincode);
   const [editingPin, setEditingPin] = useState(false);
@@ -162,33 +139,20 @@ export const Home = () => {
     return allCategories;
   }, [allCategories, activeHomeCategory]);
 
-  const liveBanners = useMemo(() => {
-    const active = coupons.filter((c) => c.isActive);
-    return active.map((coupon, index) => {
-      const palette = BANNER_PALETTES[index % BANNER_PALETTES.length];
-      return {
-        id: coupon.code,
-        title:
-          coupon.discountType === 'percent'
-            ? `Get ${coupon.discountValue}% OFF`
-            : `Flat ₹${coupon.discountValue} OFF`,
-        subtitle: coupon.description || `Min order ₹${coupon.minOrder}`,
-        code: coupon.code,
-        ...palette
-      };
-    });
-  }, [coupons]);
+  const activeCoupons = useMemo(() => coupons.filter((c) => c.isActive), [coupons]);
 
-  useEffect(() => {
-    if (liveBanners.length <= 1) {
-      setCurrentBanner(0);
-      return undefined;
+  const handleCopyCouponCode = async (code: string) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(code);
+        showToast(`Coupon ${code} copied! Apply at checkout.`, 'success');
+      } else {
+        showToast(`Code: ${code}`, 'info');
+      }
+    } catch {
+      showToast(`Code: ${code}`, 'info');
     }
-    const timer = setInterval(() => {
-      setCurrentBanner((prev) => (prev + 1) % liveBanners.length);
-    }, 4000);
-    return () => clearInterval(timer);
-  }, [liveBanners.length]);
+  };
 
   return (
     <div className="pb-24 max-w-6xl mx-auto">
@@ -353,97 +317,44 @@ export const Home = () => {
         </div>
       )}
 
-      {/* Live Offers Slider (backed by Firestore coupons) */}
-      <div className="px-4 mt-6">
-        {liveBanners.length > 0 ? (
-          <div className="relative overflow-hidden rounded-2xl h-40">
-            <div
-              className="flex transition-transform duration-500 ease-out h-full"
-              style={{ transform: `translateX(-${currentBanner * 100}%)` }}
-            >
-              {liveBanners.map((banner) => (
-                <div
-                  key={banner.id}
-                  className={`min-w-full h-full ${banner.bg} p-5 flex items-center justify-between relative`}
-                >
-                  <div className="relative z-10">
-                    <span
-                      className={`${banner.accent} text-white text-[10px] font-bold px-2 py-1 rounded mb-2 inline-block`}
-                    >
-                      LIVE OFFER
-                    </span>
-                    <h3
-                      className={`font-bold text-xl ${banner.text} leading-tight mb-1`}
-                    >
-                      {banner.title}
-                    </h3>
-                    <p className="text-xs opacity-80 mb-3 font-medium line-clamp-1">
-                      {banner.subtitle}
-                    </p>
-                    <button
-                      onClick={async () => {
-                        try {
-                          if (navigator.clipboard?.writeText) {
-                            await navigator.clipboard.writeText(banner.code);
-                            showToast(
-                              `Coupon ${banner.code} copied! Apply at checkout.`,
-                              'success'
-                            );
-                          } else {
-                            showToast(`Code: ${banner.code}`, 'info');
-                          }
-                        } catch {
-                          showToast(`Code: ${banner.code}`, 'info');
-                        }
-                      }}
-                      className={`${banner.accent} text-white text-xs font-bold px-4 py-2 rounded-lg shadow-sm hover:opacity-90 active:scale-95 transition`}
-                    >
-                      Use Code: {banner.code}
-                    </button>
-                  </div>
-                  <img
-                    src={banner.image}
-                    alt="Fresh produce offer"
-                    referrerPolicy="no-referrer"
-                    className="w-32 h-32 object-contain -mr-6 drop-shadow-lg"
-                  />
-                </div>
-              ))}
-            </div>
+      {/* Promotional Colored & Uploaded Storefront Banners */}
+      <div className="px-4 mt-6 space-y-4">
+        <CustomerBannerSlider placement="home_hero" fallbackCoupons />
 
-            {liveBanners.length > 1 && (
-              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex gap-1.5">
-                {liveBanners.map((_, i) => (
-                  <div
-                    key={i}
-                    className={`w-1.5 h-1.5 rounded-full transition-all ${
-                      currentBanner === i ? 'bg-gray-800 w-4' : 'bg-gray-400/50'
-                    }`}
+        {activeCoupons.length > 0 && (
+          <div className="flex gap-2.5 overflow-x-auto pb-1 no-scrollbar">
+            {activeCoupons.map((cpn) => (
+              <button
+                key={cpn.code}
+                type="button"
+                onClick={() => handleCopyCouponCode(cpn.code)}
+                className="shrink-0 flex items-center gap-2.5 bg-white border border-orange-200/80 hover:border-orange-400 rounded-xl px-3 py-2 shadow-xs transition text-left"
+              >
+                {cpn.image ? (
+                  <img
+                    src={cpn.image}
+                    alt={cpn.code}
+                    referrerPolicy="no-referrer"
+                    className="w-9 h-9 rounded-lg object-cover border border-orange-100 shrink-0"
                   />
-                ))}
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="rounded-2xl bg-gradient-to-r from-emerald-50 to-green-100 border border-green-200 p-5 flex items-center justify-between">
-            <div>
-              <span className="bg-green-600 text-white text-[10px] font-bold px-2 py-1 rounded mb-2 inline-block">
-                FARM DIRECT
-              </span>
-              <h3 className="font-bold text-lg text-green-900">
-                100% Harvest Fresh Produce
-              </h3>
-              <p className="text-xs text-green-700 mt-1">
-                Morning-picked vegetables delivered to your neighborhood hub.
-              </p>
-            </div>
-            <Link
-              to="/browse"
-              onClick={() => setSelectedCategory('All')}
-              className="bg-green-600 text-white text-xs font-bold px-4 py-2.5 rounded-xl shrink-0 hover:bg-green-700 transition"
-            >
-              Browse
-            </Link>
+                ) : (
+                  <div className="w-9 h-9 rounded-lg bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
+                    <Tag size={16} />
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-gray-900 tracking-wide whitespace-nowrap">
+                    {cpn.code}{' '}
+                    <span className="text-orange-600">
+                      · {cpn.discountType === 'percent' ? `${cpn.discountValue}% OFF` : `₹${cpn.discountValue} OFF`}
+                    </span>
+                  </p>
+                  <p className="text-[11px] text-gray-500 truncate max-w-[180px]">
+                    {cpn.description}
+                  </p>
+                </div>
+              </button>
+            ))}
           </div>
         )}
       </div>

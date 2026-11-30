@@ -583,7 +583,7 @@ export const Checkout = () => {
         : `${datePrefix} - Standard Delivery`;
 
       orderPlacedRef.current = true;
-      await placeOrder({
+      const createdOrder = await placeOrder({
         items: [...cart],
         subtotal: verifiedSubtotal,
         taxRate,
@@ -610,7 +610,7 @@ export const Checkout = () => {
       setCardExpiry('');
       setCardCvv('');
       clearCart();
-      navigate('/order-success');
+      navigate('/order-success', { state: { order: createdOrder } });
     } catch {
       orderPlacedRef.current = false;
       showToast('Could not place order. Please check your connection and try again.', 'error');
@@ -1363,13 +1363,23 @@ export const Checkout = () => {
                         key={c.code}
                         type="button"
                         onClick={() => applyCoupon(c.code)}
-                        className={`flex items-center gap-1 px-3 py-1 rounded-full text-xs whitespace-nowrap border transition ${
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs whitespace-nowrap border transition ${
                           coupon === c.code
                             ? 'bg-green-600 text-white border-green-600 font-bold'
                             : 'bg-orange-50 border-orange-200 text-orange-700'
                         }`}
                       >
-                        <Tag size={12} /> {c.code} ({c.discountType === 'percent' ? `${c.discountValue}%` : `₹${c.discountValue}`} Off)
+                        {c.image ? (
+                          <img
+                            src={c.image}
+                            alt={c.code}
+                            referrerPolicy="no-referrer"
+                            className="w-5 h-5 rounded-full object-cover shrink-0 border border-black/10"
+                          />
+                        ) : (
+                          <Tag size={12} />
+                        )}
+                        {c.code} ({c.discountType === 'percent' ? `${c.discountValue}%` : `₹${c.discountValue}`} Off)
                       </button>
                     ))}
                   </div>

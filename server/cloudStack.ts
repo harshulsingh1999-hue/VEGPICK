@@ -19,6 +19,7 @@ export interface FirebaseAppletMeta {
 export interface CatalogBootstrapPayload {
   products: Array<Record<string, unknown>>;
   coupons: Array<Record<string, unknown>>;
+  banners: Array<Record<string, unknown>>;
   serviceAreas: Array<Record<string, unknown>>;
   deliverySlots: Array<Record<string, unknown>>;
   settings: Record<string, unknown> | null;
@@ -2089,7 +2090,7 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
 
     const fsQueryStart = performance.now();
     try {
-      const [prodRes, couponRes, areaRes, slotRes, settingsRes] = await Promise.all([
+      const [prodRes, couponRes, bannerRes, areaRes, slotRes, settingsRes] = await Promise.all([
         fetch(`${base}:runQuery${apiKeyParam}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -2119,6 +2120,24 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
                   field: { fieldPath: 'isActive' },
                   op: 'EQUAL',
                   value: { booleanValue: true }
+                }
+              },
+              limit: 50
+            }
+          }),
+          signal: AbortSignal.timeout(timeoutMs)
+        }),
+        fetch(`${base}:runQuery${apiKeyParam}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            structuredQuery: {
+              from: [{ collectionId: 'banners' }],
+              where: {
+                fieldFilter: {
+                  field: { fieldPath: 'sortOrder' },
+                  op: 'GREATER_THAN_OR_EQUAL',
+                  value: { integerValue: '0' }
                 }
               },
               limit: 50
@@ -2202,6 +2221,22 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
           });
       }
 
+      let banners: Array<Record<string, unknown>> = [];
+      if (bannerRes.ok) {
+        const bannerRows = (await bannerRes.json()) as Array<{
+          document?: { name?: string; fields?: Record<string, unknown> };
+        }>;
+        banners = bannerRows
+          .filter((r) => Boolean(r.document))
+          .map((r) => {
+            const decoded = decodeFirestoreDoc(r.document!);
+            return {
+              ...decoded,
+              id: String(decoded.id || decoded.__docId || '')
+            };
+          });
+      }
+
       let serviceAreas: Array<Record<string, unknown>> = [];
       if (areaRes.ok) {
         const areaRows = (await areaRes.json()) as Array<{
@@ -2248,6 +2283,7 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
       const payload: CatalogBootstrapPayload = {
         products,
         coupons,
+        banners,
         serviceAreas,
         deliverySlots,
         settings,
@@ -2284,6 +2320,7 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
         return {
           products: Array.isArray(parsed.products) ? parsed.products : [],
           coupons: Array.isArray(parsed.coupons) ? parsed.coupons : [],
+          banners: Array.isArray(parsed.banners) ? parsed.banners : [],
           serviceAreas: Array.isArray(parsed.serviceAreas) ? parsed.serviceAreas : [],
           deliverySlots: Array.isArray(parsed.deliverySlots) ? parsed.deliverySlots : [],
           settings: parsed.settings ?? null,
@@ -2322,6 +2359,7 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
       return {
         products: [],
         coupons: [],
+        banners: [],
         serviceAreas: [],
         deliverySlots: [],
         settings: null,
@@ -2347,6 +2385,7 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
       return {
         products: [],
         coupons: [],
+        banners: [],
         serviceAreas: [],
         deliverySlots: [],
         settings: null,
@@ -2372,6 +2411,7 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
           return {
             products: Array.isArray(parsed.products) ? parsed.products : [],
             coupons: Array.isArray(parsed.coupons) ? parsed.coupons : [],
+            banners: Array.isArray(parsed.banners) ? parsed.banners : [],
             serviceAreas: Array.isArray(parsed.serviceAreas) ? parsed.serviceAreas : [],
             deliverySlots: Array.isArray(parsed.deliverySlots) ? parsed.deliverySlots : [],
             settings: parsed.settings ?? null,
@@ -2390,6 +2430,7 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
         return {
           products: [],
           coupons: [],
+          banners: [],
           serviceAreas: [],
           deliverySlots: [],
           settings: null,
@@ -2403,6 +2444,7 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
     if (cached) {
       return {
         ...cached.value,
+        banners: Array.isArray(cached.value.banners) ? cached.value.banners : [],
         serviceAreas: Array.isArray(cached.value.serviceAreas) ? cached.value.serviceAreas : [],
         deliverySlots: Array.isArray(cached.value.deliverySlots) ? cached.value.deliverySlots : [],
         source: cached.tier === 'l2' ? 'upstash-l2' : 'memory-l1'
@@ -2434,6 +2476,7 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
         return {
           products: [],
           coupons: [],
+          banners: [],
           serviceAreas: [],
           deliverySlots: [],
           settings: null,

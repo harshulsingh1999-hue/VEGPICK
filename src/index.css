@@ -29,3 +29,54 @@ input, textarea, select, [contenteditable="true"] {
   -webkit-user-select: text !important;
   user-select: text !important;
 }
+
+@media print {
+  @page {
+    size: auto;
+    margin: 10mm;
+  }
+
+  html, body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    height: auto !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body.bill-printing-active > *:not(#printable-bill-portal) {
+    display: none !important;
+  }
+
+  #printable-bill-portal {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    height: auto !important;
+    width: 100% !important;
+  }
+
+  #printable-bill-backdrop {
+    position: static !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    max-height: none !important;
+    box-shadow: none !important;
+    border: none !important;
+    overflow: visible !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  #printable-bill-sheet {
+    box-shadow: none !important;
+    border-color: #d1d5db !important;
+    margin: 0 auto !important;
+  }
+}

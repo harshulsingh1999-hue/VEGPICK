@@ -20,9 +20,11 @@ import {
   Navigation,
   Camera,
   XCircle,
-  Tag
+  Tag,
+  Printer
 } from 'lucide-react';
 import { useToast } from '../context/ToastContext';
+import { BillPrintModal } from '../components/BillPrintModal';
 
 const STEPS = [
   { id: 'placed', label: 'Order Placed' },
@@ -43,6 +45,7 @@ export const OrderDetails = () => {
   const [complaintDescription, setComplaintDescription] = useState('');
   const [submittingComplaint, setSubmittingComplaint] = useState(false);
   const [liveTelemetry, setLiveTelemetry] = useState<ActiveDelivery | null>(null);
+  const [showBillModal, setShowBillModal] = useState(false);
 
   const order = orders.find((o) => o.id === id) || allOrders.find((o) => o.id === id);
 
@@ -171,13 +174,22 @@ export const OrderDetails = () => {
             <p className="text-xs text-gray-500">{new Date(order.date).toLocaleString()}</p>
           </div>
         </div>
-        <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
-          order.status === 'delivered' ? 'bg-green-100 text-green-700' :
-          order.status === 'cancelled' ? 'bg-red-100 text-red-700' :
-          'bg-blue-100 text-blue-700'
-        }`}>
-          {order.status.replace(/_/g, ' ').toUpperCase()}
-        </span>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowBillModal(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xs font-bold whitespace-nowrap shadow-xs transition-colors"
+          >
+            <Printer size={14} /> Print Bill
+          </button>
+          <span className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${
+            order.status === 'delivered' ? 'bg-green-100 text-green-700' :
+            order.status === 'cancelled' ? 'bg-red-100 text-red-700' :
+            'bg-blue-100 text-blue-700'
+          }`}>
+            {order.status.replace(/_/g, ' ').toUpperCase()}
+          </span>
+        </div>
       </div>
 
       {/* Real Delivery Verification PIN */}
@@ -544,6 +556,14 @@ export const OrderDetails = () => {
             </form>
           </div>
         </div>
+      )}
+
+      {showBillModal && (
+        <BillPrintModal
+          order={order}
+          appSettings={appSettings}
+          onClose={() => setShowBillModal(false)}
+        />
       )}
     </div>
   );

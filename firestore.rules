@@ -225,7 +225,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'code', 'description', 'discountType', 'discountValue',
-          'minOrder', 'isActive', 'expiry', 'createdAt', 'updatedAt'
+          'minOrder', 'isActive', 'expiry', 'image', 'createdAt', 'updatedAt'
         ]) &&
         data.code is string && data.code.size() >= 2 && data.code.size() <= 32 &&
         data.code.matches('^[A-Z0-9_\\-]+$') &&
@@ -235,6 +235,48 @@ service cloud.firestore {
         data.minOrder is number && data.minOrder >= 0 && data.minOrder <= 100000 &&
         data.isActive is bool &&
         isValidString(data.expiry, 4, 32) &&
+        (!data.keys().hasAny(['image']) || isValidString(data.image, 0, 500)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidHexColor(val) {
+      return val is string && val.size() == 7 && val.matches('^#[0-9A-Fa-f]{6}$');
+    }
+
+    function isValidBanner(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'subtitle', 'badgeText', 'ctaLabel', 'ctaLink',
+          'layoutMode', 'gradientPreset', 'bgStartColor', 'bgEndColor',
+          'accentColor', 'textColor', 'patternStyle', 'placement',
+          'showTextOverlay', 'isActive', 'sortOrder', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'title', 'subtitle', 'badgeText', 'ctaLabel', 'ctaLink',
+          'couponCode', 'imageUrl', 'layoutMode', 'gradientPreset',
+          'bgStartColor', 'bgEndColor', 'accentColor', 'textColor',
+          'patternStyle', 'placement', 'showTextOverlay', 'isActive',
+          'sortOrder', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidString(data.title, 1, 120) &&
+        isValidString(data.subtitle, 0, 240) &&
+        isValidString(data.badgeText, 0, 40) &&
+        isValidString(data.ctaLabel, 0, 40) &&
+        isValidString(data.ctaLink, 0, 200) &&
+        (!data.keys().hasAny(['couponCode']) || isValidString(data.couponCode, 0, 32)) &&
+        (!data.keys().hasAny(['imageUrl']) || isValidString(data.imageUrl, 0, 500)) &&
+        data.layoutMode in ['designed', 'uploaded'] &&
+        isValidString(data.gradientPreset, 0, 64) &&
+        isValidHexColor(data.bgStartColor) &&
+        isValidHexColor(data.bgEndColor) &&
+        isValidHexColor(data.accentColor) &&
+        isValidHexColor(data.textColor) &&
+        data.patternStyle in ['none', 'botanical', 'dots', 'waves', 'diagonal'] &&
+        data.placement in ['home_hero', 'browse_top', 'all'] &&
+        data.showTextOverlay is bool &&
+        data.isActive is bool &&
+        data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 10000 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -849,6 +891,23 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         isAdmin();
       allow delete: if isValidId(slotId) && isAdmin();
+    }
+
+    // 15. Storefront Promotional Banners (Designed & Uploaded Artwork)
+    match /banners/{bannerId} {
+      allow get: if isValidId(bannerId);
+      allow list: if resource.data.sortOrder >= 0 || resource.data.isActive == true || isBootstrappedAdmin();
+      allow create: if isVerifiedUser() && isValidId(bannerId) && isValidBanner(incoming()) &&
+        incoming().id == bannerId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isVerifiedUser() && isValidId(bannerId) && isValidBanner(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow delete: if isValidId(bannerId) && isAdmin();
     }
   }
 }

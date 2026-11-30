@@ -3,10 +3,12 @@ import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
 import { useToast } from '../context/ToastContext';
 import { formatCurrency, getProductFrontImage } from '../lib/utils';
-import { Package, ChevronRight, ChevronDown, Clock, MapPin, CheckCircle, Circle, RefreshCw, XCircle, Truck, ArrowRight, KeyRound } from 'lucide-react';
+import { Package, ChevronRight, ChevronDown, Clock, MapPin, CheckCircle, Circle, RefreshCw, XCircle, Truck, ArrowRight, KeyRound, Printer } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import type { Order } from '../lib/data';
 import { PhoneOtpAuthCard } from '../components/PhoneOtpAuthCard';
 import { PushPermissionBanner } from '../components/PushPermissionBanner';
+import { BillPrintModal } from '../components/BillPrintModal';
 
 const STEPS = [
   { id: 'placed', label: 'Order Placed' },
@@ -17,7 +19,7 @@ const STEPS = [
 
 export const Orders = () => {
   const { orders, user, firebaseUser, authReady, ensureCustomerProfile, updateOrderStatus, logout } = useAuth();
-  const { addItemsToCart } = useStore();
+  const { addItemsToCart, appSettings } = useStore();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -26,6 +28,7 @@ export const Orders = () => {
   const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null);
   const [profileInitError, setProfileInitError] = useState<string | null>(null);
   const [retryingProfile, setRetryingProfile] = useState(false);
+  const [billOrder, setBillOrder] = useState<Order | null>(null);
 
   useEffect(() => {
     if (authReady && firebaseUser && !user) {
@@ -370,14 +373,22 @@ export const Orders = () => {
 
                       <button
                         onClick={() => handleReorder(order)}
-                        className="flex-1 py-2.5 bg-white hover:bg-gray-50 text-gray-800 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition border border-gray-200 shadow-sm"
+                        className="flex-1 py-2.5 bg-white hover:bg-gray-50 text-gray-800 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition border border-gray-200 shadow-sm whitespace-nowrap"
                       >
                         <RefreshCw size={14} className="text-green-600" /> Reorder Items
                       </button>
 
+                      <button
+                        type="button"
+                        onClick={() => setBillOrder(order)}
+                        className="flex-1 py-2.5 bg-white hover:bg-green-50 text-green-700 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition border border-green-200 shadow-sm whitespace-nowrap"
+                      >
+                        <Printer size={14} /> Print Bill
+                      </button>
+
                       <Link
                         to={`/orders/${order.id}`}
-                        className="flex-1 py-2.5 bg-green-600 hover:bg-green-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition shadow-sm"
+                        className="flex-1 py-2.5 bg-green-600 hover:bg-green-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition shadow-sm whitespace-nowrap"
                       >
                         <span>Invoice &amp; Tracking</span>
                         <ChevronRight size={14} />
@@ -390,6 +401,14 @@ export const Orders = () => {
           })
         )}
       </div>
+
+      {billOrder && (
+        <BillPrintModal
+          order={billOrder}
+          appSettings={appSettings}
+          onClose={() => setBillOrder(null)}
+        />
+      )}
     </div>
   );
 };

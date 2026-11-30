@@ -21,6 +21,10 @@ import {
   Product,
   CartItem,
   Coupon,
+  StoreBanner,
+  BannerPatternStyle,
+  BannerPlacement,
+  BannerLayoutMode,
   Complaint,
   ServiceArea,
   DeliverySlot,
@@ -57,8 +61,15 @@ interface StoreContextType {
 
   coupons: Coupon[];
   addCoupon: (coupon: Coupon) => Promise<void>;
+  updateCoupon: (code: string, updates: Partial<Coupon>) => Promise<void>;
   deleteCoupon: (code: string) => Promise<void>;
   toggleCoupon: (code: string) => Promise<void>;
+
+  banners: StoreBanner[];
+  addBanner: (banner: Omit<StoreBanner, 'id'>) => Promise<StoreBanner>;
+  updateBanner: (id: string, updates: Partial<StoreBanner>) => Promise<void>;
+  deleteBanner: (id: string) => Promise<void>;
+  toggleBanner: (id: string) => Promise<void>;
 
   complaints: Complaint[];
   addComplaint: (complaint: Omit<Complaint, 'id' | 'date' | 'userId'>) => Promise<void>;
@@ -103,6 +114,7 @@ const SELECTED_PINCODE_KEY = 'freshveggie_selected_pincode';
 interface CatalogCachePayload {
   products: Product[];
   coupons: Coupon[];
+  banners: StoreBanner[];
   serviceAreas: ServiceArea[];
   deliverySlots: DeliverySlot[];
   settings: AppSettings;
@@ -159,6 +171,63 @@ const normalizeDeliverySlotInput = (
   };
 };
 
+const sortBannersList = (list: StoreBanner[]): StoreBanner[] =>
+  [...list].sort((a, b) => {
+    const orderDiff = (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0);
+    if (orderDiff !== 0) return orderDiff;
+    return (a.title || '').localeCompare(b.title || '');
+  });
+
+const normalizeHexColor = (val: unknown, fallback: string): string => {
+  const cleaned = typeof val === 'string' ? val.trim() : '';
+  return /^#[0-9A-Fa-f]{6}$/.test(cleaned) ? cleaned : fallback;
+};
+
+const normalizeBannerInput = (input: Omit<StoreBanner, 'id'>): Omit<StoreBanner, 'id'> => {
+  const title = (input.title || '').trim().slice(0, 120);
+  if (!title) {
+    throw new Error('Banner headline cannot be empty.');
+  }
+  const layoutMode: BannerLayoutMode = input.layoutMode === 'uploaded' ? 'uploaded' : 'designed';
+  const imageUrl = (input.imageUrl || '').trim().slice(0, 500);
+  if (layoutMode === 'uploaded' && !imageUrl) {
+    throw new Error('Please upload or paste a banner image for Upload Banner mode.');
+  }
+
+  const allowedPatterns: BannerPatternStyle[] = ['none', 'botanical', 'dots', 'waves', 'diagonal'];
+  const patternStyle: BannerPatternStyle = allowedPatterns.includes(input.patternStyle)
+    ? input.patternStyle
+    : 'botanical';
+
+  const allowedPlacements: BannerPlacement[] = ['home_hero', 'browse_top', 'all'];
+  const placement: BannerPlacement = allowedPlacements.includes(input.placement)
+    ? input.placement
+    : 'home_hero';
+
+  return {
+    title,
+    subtitle: (input.subtitle || '').trim().slice(0, 240),
+    badgeText: (input.badgeText || '').trim().slice(0, 40),
+    ctaLabel: (input.ctaLabel || '').trim().slice(0, 40),
+    ctaLink: (input.ctaLink || '/browse').trim().slice(0, 200) || '/browse',
+    ...(input.couponCode && input.couponCode.trim()
+      ? { couponCode: input.couponCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 32) }
+      : {}),
+    ...(imageUrl ? { imageUrl } : {}),
+    layoutMode,
+    gradientPreset: (input.gradientPreset || 'emerald-harvest').trim().slice(0, 64),
+    bgStartColor: normalizeHexColor(input.bgStartColor, '#059669'),
+    bgEndColor: normalizeHexColor(input.bgEndColor, '#10b981'),
+    accentColor: normalizeHexColor(input.accentColor, '#f59e0b'),
+    textColor: normalizeHexColor(input.textColor, '#ffffff'),
+    patternStyle,
+    placement,
+    showTextOverlay: Boolean(input.showTextOverlay),
+    isActive: Boolean(input.isActive),
+    sortOrder: Math.max(0, Math.min(10000, Math.round(Number(input.sortOrder) || 0)))
+  };
+};
+
 const readCatalogSwr = (): CatalogCachePayload | null => {
   try {
     const raw = localStorage.getItem(CATALOG_SWR_KEY);
@@ -168,6 +237,7 @@ const readCatalogSwr = (): CatalogCachePayload | null => {
     return {
       products: parsed.products,
       coupons: Array.isArray(parsed.coupons) ? parsed.coupons : [],
+      banners: Array.isArray(parsed.banners) ? sortBannersList(parsed.banners) : [],
       serviceAreas: Array.isArray(parsed.serviceAreas) ? parsed.serviceAreas : [],
       deliverySlots: Array.isArray(parsed.deliverySlots) ? parsed.deliverySlots : [],
       settings: parsed.settings
@@ -194,6 +264,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [products, setProducts] = useState<Product[]>(initialSwr?.products || []);
   const [productsLoading, setProductsLoading] = useState(!initialSwr);
   const [coupons, setCoupons] = useState<Coupon[]>(initialSwr?.coupons || []);
+  const [banners, setBanners] = useState<StoreBanner[]>(sortBannersList(initialSwr?.banners || []));
   const [serviceAreas, setServiceAreas] = useState<ServiceArea[]>(initialSwr?.serviceAreas || []);
   const [deliverySlots, setDeliverySlots] = useState<DeliverySlot[]>(
     sortDeliverySlotsList(initialSwr?.deliverySlots || [])
@@ -245,6 +316,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const data = (await res.json()) as {
           products?: Product[];
           coupons?: Coupon[];
+          banners?: StoreBanner[];
           serviceAreas?: ServiceArea[];
           deliverySlots?: DeliverySlot[];
           settings?: Partial<AppSettings> | null;
@@ -254,12 +326,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             ? { ...DEFAULT_APP_SETTINGS, ...data.settings }
             : DEFAULT_APP_SETTINGS;
           const nextCoupons = Array.isArray(data.coupons) ? data.coupons : [];
+          const nextBanners = sortBannersList(Array.isArray(data.banners) ? data.banners : []);
           const nextAreas = Array.isArray(data.serviceAreas) ? data.serviceAreas : [];
           const nextSlots = sortDeliverySlotsList(
             Array.isArray(data.deliverySlots) ? data.deliverySlots : []
           );
           setProducts(data.products);
           setCoupons(nextCoupons);
+          setBanners(nextBanners);
           setServiceAreas(nextAreas);
           setDeliverySlots(nextSlots);
           setAppSettings(nextSettings);
@@ -267,6 +341,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           writeCatalogSwr({
             products: data.products,
             coupons: nextCoupons,
+            banners: nextBanners,
             serviceAreas: nextAreas,
             deliverySlots: nextSlots,
             settings: nextSettings
@@ -280,9 +355,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     // One-shot Firestore fallback (no persistent WebSocket listener for public shoppers)
     try {
-      const [prodSnap, couponSnap, areaSnap, slotSnap, settingsSnap] = await Promise.all([
+      const [prodSnap, couponSnap, bannerSnap, areaSnap, slotSnap, settingsSnap] = await Promise.all([
         getDocs(query(collection(db, 'products'), where('pricePerKg', '>=', 0), limit(200))),
         getDocs(query(collection(db, 'coupons'), where('isActive', '==', true), limit(50))),
+        getDocs(query(collection(db, 'banners'), where('sortOrder', '>=', 0), limit(50))),
         getDocs(query(collection(db, 'serviceAreas'), where('isActive', '==', true), limit(200))),
         getDocs(query(collection(db, 'deliverySlots'), where('sortOrder', '>=', 0), limit(500))),
         getDoc(doc(db, 'settings', 'store'))
@@ -296,6 +372,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ...(d.data() as Coupon),
         code: d.id
       }));
+      const nextBanners: StoreBanner[] = sortBannersList(
+        bannerSnap.docs.map((d) => ({
+          ...(d.data() as StoreBanner),
+          id: d.id
+        }))
+      );
       const nextAreas: ServiceArea[] = areaSnap.docs.map((d) => ({
         ...(d.data() as ServiceArea),
         id: d.id
@@ -312,6 +394,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       setProducts(nextProducts);
       setCoupons(nextCoupons);
+      setBanners(nextBanners);
       setServiceAreas(nextAreas);
       setDeliverySlots(nextSlots);
       setAppSettings(nextSettings);
@@ -319,6 +402,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       writeCatalogSwr({
         products: nextProducts,
         coupons: nextCoupons,
+        banners: nextBanners,
         serviceAreas: nextAreas,
         deliverySlots: nextSlots,
         settings: nextSettings
@@ -388,6 +472,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     );
 
+    const unsubBanners = onSnapshot(
+      query(collection(db, 'banners'), limit(100)),
+      (snapshot) => {
+        const list: StoreBanner[] = snapshot.docs.map((d) => ({
+          ...(d.data() as StoreBanner),
+          id: d.id
+        }));
+        setBanners(sortBannersList(list));
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'banners');
+      }
+    );
+
     const unsubAreas = onSnapshot(
       query(collection(db, 'serviceAreas'), limit(200)),
       (snapshot) => {
@@ -421,6 +519,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       unsubProducts();
       unsubSettings();
       unsubCoupons();
+      unsubBanners();
       unsubAreas();
       unsubSlots();
     };
@@ -703,6 +802,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     const rawDiscount = Number(coupon.discountValue);
     const rawMinOrder = Number(coupon.minOrder);
+    const cleanImage = (coupon.image || '').trim().slice(0, 500);
+
     const savedCoupon: Coupon = {
       code: cleanCode,
       description: cleanDesc,
@@ -716,7 +817,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         Math.min(100000, Number.isFinite(rawMinOrder) ? rawMinOrder : 0)
       ),
       isActive: Boolean(coupon.isActive),
-      expiry: cleanExpiry
+      expiry: cleanExpiry,
+      ...(cleanImage ? { image: cleanImage } : {})
     };
     try {
       await setDoc(doc(db, 'coupons', cleanCode), {
@@ -733,6 +835,57 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       invalidateCatalogCache();
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, `coupons/${cleanCode}`);
+    }
+  };
+
+  const updateCoupon = async (code: string, updates: Partial<Coupon>): Promise<void> => {
+    const existing = coupons.find((c) => c.code === code);
+    if (!existing) return;
+
+    const cleanDesc = (updates.description ?? existing.description).trim().slice(0, 240);
+    if (!cleanDesc) {
+      throw new Error('Coupon description cannot be empty.');
+    }
+    const cleanExpiry = (updates.expiry ?? existing.expiry).trim().slice(0, 32);
+    if (cleanExpiry.length < 4) {
+      throw new Error('Please choose a valid coupon expiry date.');
+    }
+    const discountType = updates.discountType ?? existing.discountType;
+    const rawDiscount = Number(updates.discountValue ?? existing.discountValue);
+    const rawMinOrder = Number(updates.minOrder ?? existing.minOrder);
+    const nextIsActive = updates.isActive ?? existing.isActive;
+    const rawImage = updates.image !== undefined ? updates.image : existing.image;
+    const cleanImage = (rawImage || '').trim().slice(0, 500);
+
+    const payload: Record<string, unknown> = {
+      description: cleanDesc,
+      discountType,
+      discountValue: Math.max(0, Math.min(10000, Number.isFinite(rawDiscount) ? rawDiscount : 0)),
+      minOrder: Math.max(0, Math.min(100000, Number.isFinite(rawMinOrder) ? rawMinOrder : 0)),
+      isActive: Boolean(nextIsActive),
+      expiry: cleanExpiry,
+      image: cleanImage ? cleanImage : deleteField(),
+      updatedAt: serverTimestamp()
+    };
+
+    try {
+      await updateDoc(doc(db, 'coupons', code), payload);
+      const merged: Coupon = {
+        code,
+        description: cleanDesc,
+        discountType,
+        discountValue: Number(payload.discountValue),
+        minOrder: Number(payload.minOrder),
+        isActive: Boolean(nextIsActive),
+        expiry: cleanExpiry,
+        ...(cleanImage ? { image: cleanImage } : {})
+      };
+      if (!isBootstrappedAdmin) {
+        setCoupons((prev) => prev.map((c) => (c.code === code ? merged : c)));
+      }
+      invalidateCatalogCache();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `coupons/${code}`);
     }
   };
 
@@ -765,6 +918,125 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `coupons/${code}`);
     }
+  };
+
+  // Admin Storefront Banners CRUD
+  const addBanner = async (banner: Omit<StoreBanner, 'id'>): Promise<StoreBanner> => {
+    const clean = normalizeBannerInput(banner);
+    const id = `bnr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const payload: Record<string, unknown> = {
+      id,
+      title: clean.title,
+      subtitle: clean.subtitle,
+      badgeText: clean.badgeText,
+      ctaLabel: clean.ctaLabel,
+      ctaLink: clean.ctaLink,
+      ...(clean.couponCode ? { couponCode: clean.couponCode } : {}),
+      ...(clean.imageUrl ? { imageUrl: clean.imageUrl } : {}),
+      layoutMode: clean.layoutMode,
+      gradientPreset: clean.gradientPreset,
+      bgStartColor: clean.bgStartColor,
+      bgEndColor: clean.bgEndColor,
+      accentColor: clean.accentColor,
+      textColor: clean.textColor,
+      patternStyle: clean.patternStyle,
+      placement: clean.placement,
+      showTextOverlay: clean.showTextOverlay,
+      isActive: clean.isActive,
+      sortOrder: clean.sortOrder,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    };
+
+    try {
+      await setDoc(doc(db, 'banners', id), payload);
+      const created: StoreBanner = { ...clean, id };
+      if (!isBootstrappedAdmin) {
+        setBanners((prev) => sortBannersList([...prev, created]));
+      }
+      invalidateCatalogCache();
+      return created;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `banners/${id}`);
+    }
+  };
+
+  const updateBanner = async (id: string, updates: Partial<StoreBanner>): Promise<void> => {
+    const existing = banners.find((b) => b.id === id);
+    if (!existing) return;
+
+    const clean = normalizeBannerInput({
+      title: updates.title ?? existing.title,
+      subtitle: updates.subtitle !== undefined ? updates.subtitle : existing.subtitle,
+      badgeText: updates.badgeText !== undefined ? updates.badgeText : existing.badgeText,
+      ctaLabel: updates.ctaLabel !== undefined ? updates.ctaLabel : existing.ctaLabel,
+      ctaLink: updates.ctaLink !== undefined ? updates.ctaLink : existing.ctaLink,
+      couponCode: updates.couponCode !== undefined ? updates.couponCode : existing.couponCode,
+      imageUrl: updates.imageUrl !== undefined ? updates.imageUrl : existing.imageUrl,
+      layoutMode: updates.layoutMode ?? existing.layoutMode,
+      gradientPreset: updates.gradientPreset ?? existing.gradientPreset,
+      bgStartColor: updates.bgStartColor ?? existing.bgStartColor,
+      bgEndColor: updates.bgEndColor ?? existing.bgEndColor,
+      accentColor: updates.accentColor ?? existing.accentColor,
+      textColor: updates.textColor ?? existing.textColor,
+      patternStyle: updates.patternStyle ?? existing.patternStyle,
+      placement: updates.placement ?? existing.placement,
+      showTextOverlay:
+        updates.showTextOverlay !== undefined ? updates.showTextOverlay : existing.showTextOverlay,
+      isActive: updates.isActive !== undefined ? updates.isActive : existing.isActive,
+      sortOrder: updates.sortOrder !== undefined ? updates.sortOrder : existing.sortOrder
+    });
+
+    const payload: Record<string, unknown> = {
+      title: clean.title,
+      subtitle: clean.subtitle,
+      badgeText: clean.badgeText,
+      ctaLabel: clean.ctaLabel,
+      ctaLink: clean.ctaLink,
+      couponCode: clean.couponCode ? clean.couponCode : deleteField(),
+      imageUrl: clean.imageUrl ? clean.imageUrl : deleteField(),
+      layoutMode: clean.layoutMode,
+      gradientPreset: clean.gradientPreset,
+      bgStartColor: clean.bgStartColor,
+      bgEndColor: clean.bgEndColor,
+      accentColor: clean.accentColor,
+      textColor: clean.textColor,
+      patternStyle: clean.patternStyle,
+      placement: clean.placement,
+      showTextOverlay: clean.showTextOverlay,
+      isActive: clean.isActive,
+      sortOrder: clean.sortOrder,
+      updatedAt: serverTimestamp()
+    };
+
+    try {
+      await updateDoc(doc(db, 'banners', id), payload);
+      if (!isBootstrappedAdmin) {
+        const merged: StoreBanner = { ...clean, id };
+        setBanners((prev) => sortBannersList(prev.map((b) => (b.id === id ? merged : b))));
+      }
+      invalidateCatalogCache();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `banners/${id}`);
+    }
+  };
+
+  const deleteBanner = async (id: string): Promise<void> => {
+    try {
+      await deleteDoc(doc(db, 'banners', id));
+      if (!isBootstrappedAdmin) {
+        setBanners((prev) => prev.filter((b) => b.id !== id));
+      }
+      invalidateCatalogCache();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `banners/${id}`);
+    }
+  };
+
+  const toggleBanner = async (id: string): Promise<void> => {
+    const target = banners.find((b) => b.id === id);
+    if (!target) return;
+    await updateBanner(id, { isActive: !target.isActive });
   };
 
   // Complaints CRUD
@@ -1355,8 +1627,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         filteredProducts,
         coupons,
         addCoupon,
+        updateCoupon,
         deleteCoupon,
         toggleCoupon,
+        banners,
+        addBanner,
+        updateBanner,
+        deleteBanner,
+        toggleBanner,
         complaints,
         addComplaint,
         updateComplaintStatus,

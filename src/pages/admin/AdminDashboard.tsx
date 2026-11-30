@@ -6,7 +6,7 @@ import {
   Menu, X, Shield, Plus, Search, Edit2, Trash2, CheckCircle2,
   AlertTriangle, Eye, MapPin, ArrowUpRight, Sprout,
   Download, Upload, Monitor, Camera, Database, Server, Calendar, Clock, Landmark, Smartphone,
-  ChevronLeft, ChevronRight, Wrench
+  ChevronLeft, ChevronRight, Wrench, Printer, Palette, Image as ImageIcon
 } from 'lucide-react';
 import { format, subDays } from 'date-fns';
 import { useAuth, PreviewOrderDeletionResult } from '../../context/AuthContext';
@@ -22,7 +22,7 @@ import {
   isOnlinePaymentMethod,
   sanitizeProductImages
 } from '../../lib/utils';
-import { CATEGORIES, Product, Order } from '../../lib/data';
+import { CATEGORIES, Product, Order, Coupon } from '../../lib/data';
 import { uploadCompressedMedia } from '../../lib/imageUtils';
 import { apiFetch } from '../../lib/apiClient';
 import { useToast } from '../../context/ToastContext';
@@ -31,7 +31,9 @@ import { DatabaseControlCenter } from '../../components/admin/DatabaseControlCen
 import { ServerApiControlCenter } from '../../components/admin/ServerApiControlCenter';
 import { CleanupDiagnosticsControlCenter } from '../../components/admin/CleanupDiagnosticsControlCenter';
 import { DeliverySlotControlCenter } from '../../components/admin/DeliverySlotControlCenter';
+import { BannerDesignerControlCenter } from '../../components/admin/BannerDesignerControlCenter';
 import { AppLogo } from '../../components/AppLogo';
+import { BillPrintModal } from '../../components/BillPrintModal';
 
 const SLOT_TIME_WINDOWS = [
   '6:00 AM - 8:00 AM',
@@ -60,6 +62,7 @@ const TABS = [
   { id: 'products', label: 'Product Management', icon: Package },
   { id: 'payments', label: 'Payment Management', icon: CreditCard },
   { id: 'offers', label: 'Offers & Coupons', icon: Tag },
+  { id: 'banners', label: 'Banner Designer', icon: Palette },
   { id: 'reports', label: 'Reports & Analytics', icon: BarChart3 },
   { id: 'support', label: 'Complaint & Support', icon: MessageSquare },
   { id: 'settings', label: 'App Settings', icon: Settings },
@@ -105,6 +108,7 @@ export const AdminDashboard = () => {
     seedStarterCatalog,
     coupons,
     addCoupon,
+    updateCoupon,
     deleteCoupon,
     toggleCoupon,
     complaints,
@@ -293,6 +297,7 @@ export const AdminDashboard = () => {
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
   const [bulkDriverUid, setBulkDriverUid] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [billOrder, setBillOrder] = useState<Order | null>(null);
   const viewingOrder = allOrders.find((o) => o.id === viewingOrderId) || null;
 
   // Strictly Manual Order History Deletion Modals (zero automatic delete timers)
@@ -386,14 +391,45 @@ export const AdminDashboard = () => {
 
   // Coupons modal
   const [showCouponModal, setShowCouponModal] = useState(false);
+  const [editingCouponCode, setEditingCouponCode] = useState<string | null>(null);
+  const [uploadingCouponImg, setUploadingCouponImg] = useState(false);
   const [couponForm, setCouponForm] = useState({
     code: '',
     description: '',
     discountType: 'percent' as 'percent' | 'flat',
     discountValue: 20,
     minOrder: 100,
-    expiry: '2026-12-31'
+    expiry: '2026-12-31',
+    image: ''
   });
+
+  const openCreateCouponModal = () => {
+    setEditingCouponCode(null);
+    setCouponForm({
+      code: '',
+      description: '',
+      discountType: 'percent',
+      discountValue: 20,
+      minOrder: 100,
+      expiry: '2026-12-31',
+      image: ''
+    });
+    setShowCouponModal(true);
+  };
+
+  const openEditCouponModal = (cpn: Coupon) => {
+    setEditingCouponCode(cpn.code);
+    setCouponForm({
+      code: cpn.code,
+      description: cpn.description,
+      discountType: cpn.discountType,
+      discountValue: cpn.discountValue,
+      minOrder: cpn.minOrder,
+      expiry: cpn.expiry,
+      image: cpn.image || ''
+    });
+    setShowCouponModal(true);
+  };
 
   // Complaints modal
   const [selectedComplaint, setSelectedComplaint] = useState<typeof complaints[0] | null>(null);
@@ -1312,11 +1348,19 @@ export const AdminDashboard = () => {
                             >
                               <Eye size={13} /> {order.items?.length || 0} items &amp; bill
                             </button>
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setBillOrder(order)}
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-green-700 bg-green-50 hover:bg-green-100 border border-green-200 px-2 py-1 rounded-lg transition whitespace-nowrap"
+                                title="Print or download A4 / 80mm POS bill"
+                              >
+                                <Printer size={11} /> Print Bill
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => openEditOrderModal(order)}
-                                className="inline-flex items-center gap-1 text-[11px] font-bold text-gray-700 bg-gray-100 hover:bg-blue-50 hover:text-blue-700 border border-gray-200 hover:border-blue-200 px-2 py-1 rounded-lg transition"
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-gray-700 bg-gray-100 hover:bg-blue-50 hover:text-blue-700 border border-gray-200 hover:border-blue-200 px-2 py-1 rounded-lg transition whitespace-nowrap"
                               >
                                 <Edit2 size={11} /> Edit Details
                               </button>
@@ -1327,7 +1371,7 @@ export const AdminDashboard = () => {
                                   setManualDeleteTargetPhotos(true);
                                   setManualDeleteOrdersTarget([order]);
                                 }}
-                                className="inline-flex items-center gap-1 text-[11px] font-bold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 px-2 py-1 rounded-lg transition"
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 px-2 py-1 rounded-lg transition whitespace-nowrap"
                                 title="Manually delete this order & its history data"
                               >
                                 <Trash2 size={11} /> Delete
@@ -2040,23 +2084,32 @@ export const AdminDashboard = () => {
                             </span>
                           </td>
                           <td className="p-4 text-right">
-                            {!isSettled ? (
+                            <div className="inline-flex items-center justify-end gap-2">
                               <button
-                                onClick={async () => {
-                                  try {
-                                    await updateOrderStatus(o.id, o.status, o.paymentMethod === 'cod' ? 'collected' : 'paid');
-                                    showToast(`Marked #${o.id} payment as settled`, 'success');
-                                  } catch {
-                                    showToast('Failed to update payment status.', 'error');
-                                  }
-                                }}
-                                className="px-3 py-1 bg-green-600 text-white rounded-lg text-xs font-bold hover:bg-green-700"
+                                type="button"
+                                onClick={() => setBillOrder(o)}
+                                className="px-2.5 py-1 bg-white hover:bg-green-50 text-green-700 border border-green-200 rounded-lg text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap transition"
                               >
-                                {o.paymentMethod === 'cod' ? 'Mark Cash Collected' : 'Mark Settled'}
+                                <Printer size={12} /> Print Bill
                               </button>
-                            ) : (
-                              <span className="text-xs text-green-600 font-semibold">Reconciled</span>
-                            )}
+                              {!isSettled ? (
+                                <button
+                                  onClick={async () => {
+                                    try {
+                                      await updateOrderStatus(o.id, o.status, o.paymentMethod === 'cod' ? 'collected' : 'paid');
+                                      showToast(`Marked #${o.id} payment as settled`, 'success');
+                                    } catch {
+                                      showToast('Failed to update payment status.', 'error');
+                                    }
+                                  }}
+                                  className="px-3 py-1 bg-green-600 text-white rounded-lg text-xs font-bold hover:bg-green-700 whitespace-nowrap"
+                                >
+                                  {o.paymentMethod === 'cod' ? 'Mark Cash Collected' : 'Mark Settled'}
+                                </button>
+                              ) : (
+                                <span className="text-xs text-green-600 font-semibold whitespace-nowrap">Reconciled</span>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -2075,26 +2128,52 @@ export const AdminDashboard = () => {
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
               <div>
                 <h2 className="text-2xl font-bold text-gray-800">Offers & Coupons</h2>
-                <p className="text-sm text-gray-500">Create promotional coupons, seasonal discounts, and customer incentives.</p>
+                <p className="text-sm text-gray-500">Create promotional coupons with custom offer images, seasonal discounts, and customer incentives.</p>
               </div>
 
-              <button
-                onClick={() => setShowCouponModal(true)}
-                className="bg-green-600 hover:bg-green-700 text-white px-4 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 shadow-sm transition"
-              >
-                <Plus size={18} /> Create Discount Offer
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('banners')}
+                  className="bg-white border border-gray-200 hover:border-green-400 text-gray-800 px-4 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 shadow-xs transition whitespace-nowrap"
+                >
+                  <Palette size={17} className="text-green-600" /> Open Banner Designer
+                </button>
+                <button
+                  type="button"
+                  onClick={openCreateCouponModal}
+                  className="bg-green-600 hover:bg-green-700 text-white px-4 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 shadow-sm transition whitespace-nowrap"
+                >
+                  <Plus size={18} /> Create Discount Offer
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {coupons.map(cpn => (
                 <div key={cpn.code} className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 flex flex-col justify-between space-y-3">
                   <div>
-                    <div className="flex justify-between items-center">
-                      <span className="text-lg font-bold text-gray-900 tracking-wider bg-orange-50 text-orange-700 px-2.5 py-0.5 rounded-lg border border-orange-200">
-                        {cpn.code}
-                      </span>
+                    <div className="flex justify-between items-start gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {cpn.image ? (
+                          <img
+                            src={cpn.image}
+                            alt={cpn.code}
+                            referrerPolicy="no-referrer"
+                            className="w-12 h-12 rounded-xl object-cover border border-orange-200 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-12 h-12 rounded-xl bg-orange-50 border border-orange-100 text-orange-500 flex items-center justify-center shrink-0">
+                            <Tag size={20} />
+                          </div>
+                        )}
+                        <span className="text-base font-bold text-gray-900 tracking-wider bg-orange-50 text-orange-700 px-2.5 py-1 rounded-lg border border-orange-200 truncate">
+                          {cpn.code}
+                        </span>
+                      </div>
+
                       <button
+                        type="button"
                         onClick={async () => {
                           try {
                             await toggleCoupon(cpn.code);
@@ -2102,7 +2181,7 @@ export const AdminDashboard = () => {
                             showToast('Unable to toggle coupon status.', 'error');
                           }
                         }}
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
                           cpn.isActive ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'
                         }`}
                       >
@@ -2110,7 +2189,7 @@ export const AdminDashboard = () => {
                       </button>
                     </div>
 
-                    <p className="text-sm font-semibold text-gray-800 mt-2">{cpn.description}</p>
+                    <p className="text-sm font-semibold text-gray-800 mt-3">{cpn.description}</p>
                     <div className="text-xs text-gray-500 space-y-1 mt-2">
                       <p>Discount: <strong className="text-gray-800">{cpn.discountType === 'percent' ? `${cpn.discountValue}%` : `₹${cpn.discountValue}`}</strong></p>
                       <p>Min Order: <strong className="text-gray-800">{formatCurrency(cpn.minOrder)}</strong></p>
@@ -2118,27 +2197,42 @@ export const AdminDashboard = () => {
                     </div>
                   </div>
 
-                  <div className="pt-2 border-t border-gray-100 flex justify-between items-center">
-                    <span className="text-xs text-gray-400">Available at Checkout</span>
-                    <button
-                      onClick={async () => {
-                        try {
-                          await deleteCoupon(cpn.code);
-                          showToast(`Deleted coupon code ${cpn.code}`, 'info');
-                        } catch {
-                          showToast('Unable to delete coupon.', 'error');
-                        }
-                      }}
-                      className="text-xs font-bold text-red-500 hover:text-red-700"
-                    >
-                      Delete
-                    </button>
+                  <div className="pt-2 border-t border-gray-100 flex justify-between items-center gap-2">
+                    <span className="text-xs text-gray-400">
+                      {cpn.image ? 'With Promo Image' : 'Available at Checkout'}
+                    </span>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => openEditCouponModal(cpn)}
+                        className="text-xs font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1"
+                      >
+                        <Edit2 size={12} /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await deleteCoupon(cpn.code);
+                            showToast(`Deleted coupon code ${cpn.code}`, 'info');
+                          } catch {
+                            showToast('Unable to delete coupon.', 'error');
+                          }
+                        }}
+                        className="text-xs font-bold text-red-500 hover:text-red-700"
+                      >
+                        Delete
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}
             </div>
           </div>
         );
+
+      case 'banners':
+        return <BannerDesignerControlCenter />;
 
       // 8. Reports & Analytics
       case 'reports': {
@@ -3285,14 +3379,23 @@ export const AdminDashboard = () => {
       )}
 
       {/* ----------------------------------------------------------------- */}
-      {/* Create Coupon Modal */}
+      {/* Create / Edit Coupon Modal */}
       {/* ----------------------------------------------------------------- */}
       {showCouponModal && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-md overflow-hidden shadow-2xl p-6 space-y-4">
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl w-full max-w-md overflow-hidden shadow-2xl p-6 space-y-4 my-6">
             <div className="flex justify-between items-center border-b pb-3">
-              <h3 className="font-bold text-lg text-gray-800">Create Discount Offer</h3>
-              <button onClick={() => setShowCouponModal(false)} className="text-gray-400 hover:text-gray-600">
+              <h3 className="font-bold text-lg text-gray-800">
+                {editingCouponCode ? `Edit Coupon: ${editingCouponCode}` : 'Create Discount Offer'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCouponModal(false);
+                  setEditingCouponCode(null);
+                }}
+                className="text-gray-400 hover:text-gray-600"
+              >
                 <X size={20} />
               </button>
             </div>
@@ -3315,19 +3418,33 @@ export const AdminDashboard = () => {
                   return;
                 }
                 try {
-                  await addCoupon({
-                    code: cleanCode,
-                    description: couponForm.description,
-                    discountType: couponForm.discountType,
-                    discountValue: numericDiscount,
-                    minOrder: Math.max(0, Number(couponForm.minOrder) || 0),
-                    isActive: true,
-                    expiry: couponForm.expiry
-                  });
-                  showToast(`Coupon ${cleanCode} created!`, 'success');
+                  if (editingCouponCode) {
+                    await updateCoupon(editingCouponCode, {
+                      description: couponForm.description,
+                      discountType: couponForm.discountType,
+                      discountValue: numericDiscount,
+                      minOrder: Math.max(0, Number(couponForm.minOrder) || 0),
+                      expiry: couponForm.expiry,
+                      image: couponForm.image.trim()
+                    });
+                    showToast(`Coupon ${editingCouponCode} updated!`, 'success');
+                  } else {
+                    await addCoupon({
+                      code: cleanCode,
+                      description: couponForm.description,
+                      discountType: couponForm.discountType,
+                      discountValue: numericDiscount,
+                      minOrder: Math.max(0, Number(couponForm.minOrder) || 0),
+                      isActive: true,
+                      expiry: couponForm.expiry,
+                      ...(couponForm.image.trim() ? { image: couponForm.image.trim() } : {})
+                    });
+                    showToast(`Coupon ${cleanCode} created!`, 'success');
+                  }
                   setShowCouponModal(false);
+                  setEditingCouponCode(null);
                 } catch {
-                  showToast('Failed to create coupon code. Please retry.', 'error');
+                  showToast('Failed to save coupon code. Please retry.', 'error');
                 }
               }}
               className="space-y-3"
@@ -3337,10 +3454,11 @@ export const AdminDashboard = () => {
                 <input
                   type="text"
                   required
+                  disabled={Boolean(editingCouponCode)}
                   placeholder="e.g. SUMMER25"
                   value={couponForm.code}
                   onChange={e => setCouponForm({ ...couponForm, code: e.target.value.toUpperCase() })}
-                  className="w-full p-2.5 border rounded-xl text-sm uppercase font-bold outline-none"
+                  className="w-full p-2.5 border rounded-xl text-sm uppercase font-bold outline-none disabled:bg-gray-100 disabled:text-gray-500"
                 />
               </div>
 
@@ -3353,6 +3471,81 @@ export const AdminDashboard = () => {
                   value={couponForm.description}
                   onChange={e => setCouponForm({ ...couponForm, description: e.target.value })}
                   className="w-full p-2.5 border rounded-xl text-sm outline-none"
+                />
+              </div>
+
+              {/* Coupon Image Upload & Preview */}
+              <div className="p-3 bg-gray-50 border border-gray-200 rounded-xl space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-gray-700 flex items-center gap-1.5">
+                    <ImageIcon size={14} className="text-green-600" />
+                    Coupon Promo Image (Optional)
+                  </label>
+                  {couponForm.image && (
+                    <button
+                      type="button"
+                      onClick={() => setCouponForm((prev) => ({ ...prev, image: '' }))}
+                      className="text-[11px] font-bold text-red-600 hover:underline flex items-center gap-0.5"
+                    >
+                      <X size={12} /> Remove
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-3">
+                  {couponForm.image ? (
+                    <img
+                      src={couponForm.image}
+                      alt="Coupon preview"
+                      referrerPolicy="no-referrer"
+                      className="w-14 h-14 rounded-xl object-cover border border-gray-200 bg-white shrink-0"
+                    />
+                  ) : (
+                    <div className="w-14 h-14 rounded-xl border border-dashed border-gray-300 bg-white flex items-center justify-center text-gray-400 shrink-0">
+                      <Tag size={20} />
+                    </div>
+                  )}
+
+                  <label className="flex-1 cursor-pointer bg-white hover:bg-green-50 border border-gray-200 hover:border-green-400 text-gray-700 rounded-xl px-3 py-2.5 text-xs font-bold flex items-center justify-center gap-2 transition">
+                    <Upload size={14} className="text-green-600" />
+                    <span>{uploadingCouponImg ? 'Compressing & Uploading...' : 'Upload Coupon Image'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={uploadingCouponImg}
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        setUploadingCouponImg(true);
+                        try {
+                          const uploaded = await uploadCompressedMedia(file, 'coupon');
+                          if (!uploaded.url) {
+                            throw new Error('Server did not return an uploaded image URL.');
+                          }
+                          setCouponForm((prev) => ({ ...prev, image: uploaded.url }));
+                          showToast('Coupon image uploaded!', 'success');
+                        } catch (err) {
+                          showToast(
+                            err instanceof Error ? err.message : 'Unable to upload coupon image.',
+                            'error'
+                          );
+                        } finally {
+                          setUploadingCouponImg(false);
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+
+                <input
+                  type="text"
+                  maxLength={500}
+                  placeholder="Or paste coupon image URL (https://... or /uploads/...)"
+                  value={couponForm.image}
+                  onChange={(e) => setCouponForm({ ...couponForm, image: e.target.value })}
+                  className="w-full p-2 bg-white border border-gray-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-green-500"
                 />
               </div>
 
@@ -3412,16 +3605,20 @@ export const AdminDashboard = () => {
               <div className="pt-3 flex gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowCouponModal(false)}
+                  onClick={() => {
+                    setShowCouponModal(false);
+                    setEditingCouponCode(null);
+                  }}
                   className="flex-1 py-2.5 border rounded-xl text-sm font-bold text-gray-600"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 bg-green-600 hover:bg-green-700 text-white rounded-xl text-sm font-bold"
+                  disabled={uploadingCouponImg}
+                  className="flex-1 py-2.5 bg-green-600 hover:bg-green-700 text-white rounded-xl text-sm font-bold disabled:opacity-50"
                 >
-                  Save Coupon
+                  {editingCouponCode ? 'Update Coupon' : 'Save Coupon'}
                 </button>
               </div>
             </form>
@@ -3512,9 +3709,20 @@ export const AdminDashboard = () => {
                   onClick={() => {
                     const target = viewingOrder;
                     setViewingOrderId(null);
+                    setBillOrder(target);
+                  }}
+                  className="inline-flex items-center gap-1 text-xs font-bold bg-green-600 hover:bg-green-700 text-white px-2.5 py-1.5 rounded-lg transition whitespace-nowrap"
+                >
+                  <Printer size={12} /> Print Bill
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = viewingOrder;
+                    setViewingOrderId(null);
                     openEditOrderModal(target);
                   }}
-                  className="inline-flex items-center gap-1 text-xs font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-2.5 py-1.5 rounded-lg transition"
+                  className="inline-flex items-center gap-1 text-xs font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-2.5 py-1.5 rounded-lg transition whitespace-nowrap"
                 >
                   <Edit2 size={12} /> Edit Details
                 </button>
@@ -4414,6 +4622,14 @@ export const AdminDashboard = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {billOrder && (
+        <BillPrintModal
+          order={billOrder}
+          appSettings={appSettings}
+          onClose={() => setBillOrder(null)}
+        />
       )}
     </div>
   );

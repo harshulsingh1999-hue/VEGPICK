@@ -133,6 +133,35 @@ export interface Coupon {
   minOrder: number;
   isActive: boolean;
   expiry: string;
+  image?: string;
+}
+
+export type BannerPatternStyle = 'none' | 'botanical' | 'dots' | 'waves' | 'diagonal';
+export type BannerPlacement = 'home_hero' | 'browse_top' | 'all';
+export type BannerLayoutMode = 'designed' | 'uploaded';
+
+export interface StoreBanner {
+  id: string;
+  title: string;
+  subtitle: string;
+  badgeText: string;
+  ctaLabel: string;
+  ctaLink: string;
+  couponCode?: string;
+  imageUrl?: string;
+  layoutMode: BannerLayoutMode;
+  gradientPreset: string;
+  bgStartColor: string;
+  bgEndColor: string;
+  accentColor: string;
+  textColor: string;
+  patternStyle: BannerPatternStyle;
+  placement: BannerPlacement;
+  showTextOverlay: boolean;
+  isActive: boolean;
+  sortOrder: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 export interface Complaint {

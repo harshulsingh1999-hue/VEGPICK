@@ -289,6 +289,7 @@ async function startServer() {
           JSON.stringify({
             p: payload.products,
             c: payload.coupons,
+            b: payload.banners,
             a: payload.serviceAreas,
             d: payload.deliverySlots,
             s: payload.settings
@@ -376,7 +377,8 @@ async function startServer() {
       return;
     }
 
-    const safePrefix = body.prefix === 'proof' ? 'proof' : 'product';
+    const allowedPrefixes = new Set(['proof', 'product', 'coupon', 'banner']);
+    const safePrefix = body.prefix && allowedPrefixes.has(body.prefix) ? body.prefix : 'product';
     const fileName = `${safePrefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
 
     try {

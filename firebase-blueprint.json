@@ -206,6 +206,10 @@
           "type": "string",
           "maxLength": 32
         },
+        "image": {
+          "type": "string",
+          "maxLength": 500
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -942,6 +946,121 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "StoreBanner": {
+      "title": "StoreBanner",
+      "description": "Admin-designed or uploaded colorful promotional banner rendered in the customer storefront.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "badgeText": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "ctaLabel": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "ctaLink": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "couponCode": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "layoutMode": {
+          "type": "string",
+          "enum": ["designed", "uploaded"]
+        },
+        "gradientPreset": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "bgStartColor": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "maxLength": 7
+        },
+        "bgEndColor": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "maxLength": 7
+        },
+        "accentColor": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "maxLength": 7
+        },
+        "textColor": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "maxLength": 7
+        },
+        "patternStyle": {
+          "type": "string",
+          "enum": ["none", "botanical", "dots", "waves", "diagonal"]
+        },
+        "placement": {
+          "type": "string",
+          "enum": ["home_hero", "browse_top", "all"]
+        },
+        "showTextOverlay": {
+          "type": "boolean"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "subtitle",
+        "badgeText",
+        "ctaLabel",
+        "ctaLink",
+        "layoutMode",
+        "gradientPreset",
+        "bgStartColor",
+        "bgEndColor",
+        "accentColor",
+        "textColor",
+        "patternStyle",
+        "placement",
+        "showTextOverlay",
+        "isActive",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1000,6 +1119,10 @@
     "/deliverySlots/{slotId}": {
       "schema": { "$ref": "#/entities/DeliverySlot" },
       "description": "Delivery slot dates and time windows configured by Admin."
+    },
+    "/banners/{bannerId}": {
+      "schema": { "$ref": "#/entities/StoreBanner" },
+      "description": "Promotional store banners designed or uploaded by Admin for Customer storefront display."
     }
   }
 }

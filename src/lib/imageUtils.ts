@@ -80,9 +80,10 @@ export async function compressImageUnder200KB(
 
 export async function uploadCompressedMedia(
   file: File,
-  prefix: 'proof' | 'product'
+  prefix: 'proof' | 'product' | 'coupon' | 'banner'
 ): Promise<{ url: string; sizeBytes: number; mimeType: string }> {
-  const compressed = await compressImageUnder200KB(file);
+  const maxDimension = prefix === 'banner' ? 1400 : 900;
+  const compressed = await compressImageUnder200KB(file, maxDimension);
   const response = await apiFetch('/api/media/upload', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

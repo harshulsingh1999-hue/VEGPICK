@@ -1,8 +1,9 @@
-import React from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
 import { CATEGORIES } from '../lib/data';
 import { ProductCard } from '../components/ProductCard';
+import { CustomerBannerSlider } from '../components/CustomerBannerSlider';
 import { Search, Sprout, Shield } from 'lucide-react';
 
 export const Browse = () => {
@@ -15,6 +16,14 @@ export const Browse = () => {
     setSelectedCategory,
     filteredProducts
   } = useStore();
+  const [searchParams] = useSearchParams();
+
+  useEffect(() => {
+    const catParam = searchParams.get('category');
+    if (catParam && (CATEGORIES as readonly string[]).includes(catParam)) {
+      setSelectedCategory(catParam);
+    }
+  }, [searchParams, setSelectedCategory]);
 
   return (
     <div className="pb-20 pt-4 px-4 max-w-7xl mx-auto">
@@ -49,6 +58,8 @@ export const Browse = () => {
           ))}
         </div>
       </div>
+
+      <CustomerBannerSlider placement="browse_top" className="mt-2 mb-5" />
 
       {productsLoading ? (
         <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 mt-4">
