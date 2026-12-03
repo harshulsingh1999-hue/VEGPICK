@@ -1,7 +1,7 @@
 import React from 'react';
 import { useStore } from '../context/StoreContext';
 import { Plus, Star } from 'lucide-react';
-import { formatCurrency, getProductFrontImage, getProductImages } from '../lib/utils';
+import { formatCurrency, getProductFrontImage, getProductImages, handleImageFallback } from '../lib/utils';
 import { Product } from '../lib/data';
 
 import { useToast } from '../context/ToastContext';
@@ -32,6 +32,7 @@ export const ProductCard = ({ product }: { product: Product }) => {
           alt={product.name}
           referrerPolicy="no-referrer"
           loading="lazy"
+          onError={(e) => handleImageFallback(e)}
           className="w-full h-full object-contain mix-blend-multiply"
         />
         {totalPhotos > 1 && (

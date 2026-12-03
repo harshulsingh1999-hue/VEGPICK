@@ -19,6 +19,7 @@ import { AppLogo } from '../components/AppLogo';
 import { PushPermissionBanner } from '../components/PushPermissionBanner';
 import { CustomerBannerSlider } from '../components/CustomerBannerSlider';
 import { useToast } from '../context/ToastContext';
+import { handleImageFallback } from '../lib/utils';
 
 const FRESH_ARRIVALS_CATEGORY = 'Fresh Arrivals';
 
@@ -335,6 +336,7 @@ export const Home = () => {
                     src={cpn.image}
                     alt={cpn.code}
                     referrerPolicy="no-referrer"
+                    onError={(e) => handleImageFallback(e)}
                     className="w-9 h-9 rounded-lg object-cover border border-orange-100 shrink-0"
                   />
                 ) : (

@@ -18,7 +18,7 @@ import {
   Camera,
   Settings2
 } from 'lucide-react';
-import { formatCurrency, formatPaymentMethodLabel, getProductFrontImage } from '../../lib/utils';
+import { formatCurrency, formatPaymentMethodLabel, getProductFrontImage, handleImageFallback } from '../../lib/utils';
 import { haversineDistanceMeters, uploadCompressedMedia } from '../../lib/imageUtils';
 import { LocationPermissionModal } from '../../components/delivery/LocationPermissionModal';
 import { PushPermissionBanner } from '../../components/PushPermissionBanner';
@@ -723,6 +723,7 @@ export const DeliveryOrderDetails = () => {
                       src={getProductFrontImage(item)}
                       alt={item.name}
                       referrerPolicy="no-referrer"
+                      onError={(e) => handleImageFallback(e)}
                       className="w-9 h-9 object-cover rounded bg-gray-800"
                     />
                     <div>
@@ -973,7 +974,7 @@ export const DeliveryOrderDetails = () => {
       {/* Delivery Confirmation Modal */}
       {showDeliveryModal && (
         <div className="fixed inset-0 bg-black/80 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-gray-800 rounded-t-2xl sm:rounded-2xl w-full max-w-md overflow-hidden animate-in slide-in-from-bottom-10 sm:zoom-in-95 p-6 space-y-4">
+          <div className="bg-gray-800 rounded-t-2xl sm:rounded-2xl w-full max-w-md overflow-hidden animate-in slide-in-from-bottom-10 sm:zoom-in-95 p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] space-y-4">
             <div className="flex justify-between items-center border-b border-gray-700 pb-3">
               <h2 className="text-lg font-bold">Delivery PIN &amp; Photo Proof</h2>
               <button
@@ -1027,6 +1028,7 @@ export const DeliveryOrderDetails = () => {
                   <img
                     src={proofUrl}
                     alt="Compressed delivery proof"
+                    onError={(e) => handleImageFallback(e)}
                     className="w-full h-32 object-cover rounded-lg border border-gray-700"
                   />
                   <button
@@ -1074,7 +1076,7 @@ export const DeliveryOrderDetails = () => {
       {/* Failed Modal */}
       {showFailedModal && (
         <div className="fixed inset-0 bg-black/80 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-gray-800 rounded-t-2xl sm:rounded-2xl w-full max-w-md overflow-hidden p-6 space-y-4">
+          <div className="bg-gray-800 rounded-t-2xl sm:rounded-2xl w-full max-w-md overflow-hidden p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] space-y-4">
             <div className="flex justify-between items-center border-b border-gray-700 pb-3">
               <h2 className="text-lg font-bold text-red-400 flex items-center gap-2">
                 <AlertTriangle size={20} /> Failed Delivery

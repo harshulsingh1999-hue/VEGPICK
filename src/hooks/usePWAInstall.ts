@@ -21,7 +21,10 @@ export function usePWAInstall() {
     // Detect platform
     const userAgent = window.navigator.userAgent.toLowerCase();
     const isAndroidDevice = /android/.test(userAgent);
-    const isIOSDevice = /iphone|ipad|ipod/.test(userAgent);
+    const isIOSDevice =
+      /iphone|ipad|ipod/.test(userAgent) ||
+      ((userAgent.includes('macintosh') || window.navigator.platform === 'MacIntel') &&
+        window.navigator.maxTouchPoints > 1);
     setIsAndroid(isAndroidDevice);
     setIsIOS(isIOSDevice);
 

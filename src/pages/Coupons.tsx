@@ -3,6 +3,7 @@ import { Copy, ArrowLeft, Tag } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../context/ToastContext';
 import { useStore } from '../context/StoreContext';
+import { handleImageFallback } from '../lib/utils';
 
 export const Coupons = () => {
   const navigate = useNavigate();
@@ -49,6 +50,7 @@ export const Coupons = () => {
                     src={coupon.image}
                     alt={coupon.code}
                     referrerPolicy="no-referrer"
+                    onError={(e) => handleImageFallback(e)}
                     className="w-12 h-12 rounded-xl object-cover border border-green-100 shrink-0"
                   />
                 ) : (

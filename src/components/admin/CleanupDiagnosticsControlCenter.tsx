@@ -30,6 +30,8 @@ interface CleanupStats {
   oldDiagnosticRowsRemoved: number;
   walBytesReclaimed: number;
   orphanProofsRemoved: number;
+  orphanCatalogMediaRemoved?: number;
+  emptyFoldersRemoved?: number;
   bytesFreed: number;
   durationMs: number;
 }
@@ -740,7 +742,7 @@ export const CleanupDiagnosticsControlCenter: React.FC = () => {
                   >
                     <p className="text-xs font-bold">Standard CleanUp</p>
                     <p className="text-[10px] text-emerald-100 mt-0.5">
-                      Expired L1 + buckets + WAL + old logs
+                      Expired cache + orphan images + empty folders + WAL
                     </p>
                   </button>
 

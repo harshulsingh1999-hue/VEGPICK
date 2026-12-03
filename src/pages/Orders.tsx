@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
 import { useToast } from '../context/ToastContext';
-import { formatCurrency, getProductFrontImage } from '../lib/utils';
+import { formatCurrency, getProductFrontImage, handleImageFallback } from '../lib/utils';
 import { Package, ChevronRight, ChevronDown, Clock, MapPin, CheckCircle, Circle, RefreshCw, XCircle, Truck, ArrowRight, KeyRound, Printer } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { Order } from '../lib/data';
@@ -242,6 +242,7 @@ export const Orders = () => {
                           src={getProductFrontImage(item)}
                           alt={item.name}
                           referrerPolicy="no-referrer"
+                          onError={(e) => handleImageFallback(e)}
                           className="w-11 h-11 rounded-lg object-cover bg-gray-50 border border-gray-100"
                         />
                       ))}
@@ -337,7 +338,7 @@ export const Orders = () => {
                       <div className="space-y-2">
                         {order.items.map((item, i) => (
                           <div key={i} className="flex items-center gap-3 bg-white p-2.5 rounded-xl border border-gray-100">
-                            <img src={getProductFrontImage(item)} alt={item.name} referrerPolicy="no-referrer" className="w-10 h-10 rounded-lg object-cover bg-gray-50" />
+                            <img src={getProductFrontImage(item)} alt={item.name} referrerPolicy="no-referrer" onError={(e) => handleImageFallback(e)} className="w-10 h-10 rounded-lg object-cover bg-gray-50" />
                             <div className="flex-1">
                               <p className="text-xs font-bold text-gray-800">{item.name}</p>
                               <p className="text-[11px] text-gray-500">{item.selectedWeight}g × {item.quantity}</p>

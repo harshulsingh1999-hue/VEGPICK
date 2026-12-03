@@ -23,6 +23,7 @@ import {
   serverTimestamp,
   setDoc,
   startAfter,
+  UpdateData,
   updateDoc,
   where,
   writeBatch
@@ -676,7 +677,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   ): Promise<void> => {
     if (!firebaseUser) return;
     const path = `users/${firebaseUser.uid}`;
-    const payload: Record<string, unknown> = {
+    const payload: UpdateData<DocumentData> = {
       updatedAt: serverTimestamp()
     };
 
@@ -876,7 +877,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const feedSnap = await getDoc(doc(db, 'dispatchFeed', orderId)).catch(() => null);
       const batch = writeBatch(db);
-      const orderUpdate: Record<string, unknown> = {
+      const orderUpdate: UpdateData<DocumentData> = {
         status,
         updatedAt: serverTimestamp()
       };

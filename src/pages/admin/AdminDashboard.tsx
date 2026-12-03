@@ -19,6 +19,7 @@ import {
   getOrderBillingBreakdown,
   getProductFrontImage,
   getProductImages,
+  handleImageFallback,
   isOnlinePaymentMethod,
   sanitizeProductImages
 } from '../../lib/utils';
@@ -1626,7 +1627,7 @@ export const AdminDashboard = () => {
                 return (
                 <div key={prod.id} className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden flex flex-col justify-between">
                   <div className="relative h-40 bg-gray-100">
-                    <img src={frontImg} alt={prod.name} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                    <img src={frontImg} alt={prod.name} referrerPolicy="no-referrer" onError={(e) => handleImageFallback(e)} className="w-full h-full object-cover" />
                     <span className="absolute top-2 left-2 bg-white/90 backdrop-blur-xs text-xs font-bold px-2 py-0.5 rounded-md text-gray-700 shadow-xs">
                       {prod.category}
                     </span>
@@ -2160,6 +2161,7 @@ export const AdminDashboard = () => {
                             src={cpn.image}
                             alt={cpn.code}
                             referrerPolicy="no-referrer"
+                            onError={(e) => handleImageFallback(e)}
                             className="w-12 h-12 rounded-xl object-cover border border-orange-200 shrink-0"
                           />
                         ) : (
@@ -2383,7 +2385,7 @@ export const AdminDashboard = () => {
                         <span className="w-6 h-6 rounded-full bg-green-100 text-green-700 font-bold text-xs flex items-center justify-center">
                           {i + 1}
                         </span>
-                        <img src={getProductFrontImage(entry.product)} alt={entry.product.name} referrerPolicy="no-referrer" className="w-10 h-10 rounded-lg object-cover" />
+                        <img src={getProductFrontImage(entry.product)} alt={entry.product.name} referrerPolicy="no-referrer" onError={(e) => handleImageFallback(e)} className="w-10 h-10 rounded-lg object-cover" />
                         <div>
                           <p className="font-bold text-gray-800 text-sm">{entry.product.name}</p>
                           <p className="text-xs text-gray-400">{entry.product.category} • {formatCurrency(entry.product.pricePerKg)}/kg</p>
@@ -2402,7 +2404,7 @@ export const AdminDashboard = () => {
                         <span className="w-6 h-6 rounded-full bg-green-100 text-green-700 font-bold text-xs flex items-center justify-center">
                           {i + 1}
                         </span>
-                        <img src={getProductFrontImage(p)} alt={p.name} referrerPolicy="no-referrer" className="w-10 h-10 rounded-lg object-cover" />
+                        <img src={getProductFrontImage(p)} alt={p.name} referrerPolicy="no-referrer" onError={(e) => handleImageFallback(e)} className="w-10 h-10 rounded-lg object-cover" />
                         <div>
                           <p className="font-bold text-gray-800 text-sm">{p.name}</p>
                           <p className="text-xs text-gray-400">{p.category} • {formatCurrency(p.pricePerKg)}/kg</p>
@@ -3001,6 +3003,7 @@ export const AdminDashboard = () => {
                                 src={imgUrl}
                                 alt={`Gallery ${idx + 1}`}
                                 referrerPolicy="no-referrer"
+                                onError={(e) => handleImageFallback(e)}
                                 className="w-full h-full object-cover"
                               />
                               {idx === 0 ? (
@@ -3498,6 +3501,7 @@ export const AdminDashboard = () => {
                       src={couponForm.image}
                       alt="Coupon preview"
                       referrerPolicy="no-referrer"
+                      onError={(e) => handleImageFallback(e)}
                       className="w-14 h-14 rounded-xl object-cover border border-gray-200 bg-white shrink-0"
                     />
                   ) : (
@@ -3755,7 +3759,7 @@ export const AdminDashboard = () => {
               {viewingOrder.items?.map((item, idx) => (
                 <div key={idx} className="flex justify-between items-center text-sm bg-gray-50 p-2.5 rounded-lg">
                   <div className="flex items-center gap-2.5">
-                    <img src={getProductFrontImage(item)} alt={item.name} referrerPolicy="no-referrer" className="w-9 h-9 rounded object-cover" />
+                    <img src={getProductFrontImage(item)} alt={item.name} referrerPolicy="no-referrer" onError={(e) => handleImageFallback(e)} className="w-9 h-9 rounded object-cover" />
                     <div>
                       <p className="font-semibold text-gray-800">{item.name}</p>
                       <p className="text-xs text-gray-500">

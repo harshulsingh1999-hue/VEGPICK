@@ -3,6 +3,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  DocumentData,
   getDoc,
   increment,
   limit,
@@ -10,6 +11,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  UpdateData,
   updateDoc,
   where,
   writeBatch
@@ -479,7 +481,7 @@ export const DeliveryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     try {
       const batch = writeBatch(db);
-      const orderUpdate: Record<string, unknown> = {
+      const orderUpdate: UpdateData<DocumentData> = {
         status,
         updatedAt: serverTimestamp()
       };
@@ -662,7 +664,7 @@ export const DeliveryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     id: string,
     updates: Partial<DeliveryPersonnel>
   ): Promise<void> => {
-    const sanitized: Record<string, unknown> = {
+    const sanitized: UpdateData<DocumentData> = {
       updatedAt: serverTimestamp()
     };
     if (typeof updates.name === 'string') {

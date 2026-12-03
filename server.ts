@@ -395,6 +395,26 @@ async function startServer() {
     }
   });
 
+  app.post('/api/admin/media/delete', requireAdmin, async (req, res) => {
+    const body = (req.body || {}) as { urls?: unknown[] };
+    const urls = Array.isArray(body.urls)
+      ? body.urls.filter((u): u is string => typeof u === 'string').slice(0, 250)
+      : [];
+    if (urls.length === 0) {
+      res.json({ ok: true, deletedLocalFiles: 0, deletedR2Objects: 0 });
+      return;
+    }
+
+    try {
+      const result = await cloud.deleteMediaObjects(urls);
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to clean up deleted media files.'
+      });
+    }
+  });
+
   // Real-time Delivery Slot Availability API (Dynamic Admin Schedule + L1/L2 + Edge Cache)
   app.get('/api/slots', async (_req, res) => {
     const now = new Date();

@@ -210,3 +210,13 @@ export const getProductFrontImage = (
   const list = getProductImages(product);
   return list[0] || (typeof product?.image === "string" ? product.image.trim() : "");
 };
+
+export const handleImageFallback = (
+  event: { currentTarget: HTMLImageElement },
+  fallbackSrc = "/app-logo.png"
+): void => {
+  const img = event.currentTarget;
+  if (img.dataset.fallbackApplied === "1") return;
+  img.dataset.fallbackApplied = "1";
+  img.src = fallbackSrc;
+};

@@ -6,6 +6,7 @@ import {
   detectCardNetwork,
   formatPaymentMethodLabel,
   getAdminSettlementSummary,
+  handleImageFallback,
   luhnCheckCard
 } from '../lib/utils';
 import { DEFAULT_DAILY_SLOT_TEMPLATES, Order } from '../lib/data';
@@ -1374,6 +1375,7 @@ export const Checkout = () => {
                             src={c.image}
                             alt={c.code}
                             referrerPolicy="no-referrer"
+                            onError={(e) => handleImageFallback(e)}
                             className="w-5 h-5 rounded-full object-cover shrink-0 border border-black/10"
                           />
                         ) : (

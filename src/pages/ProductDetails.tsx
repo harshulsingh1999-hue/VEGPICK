@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
 import { useToast } from '../context/ToastContext';
-import { formatCurrency, getProductFrontImage, getProductImages } from '../lib/utils';
+import { formatCurrency, getProductFrontImage, getProductImages, handleImageFallback } from '../lib/utils';
 import {
   ArrowLeft,
   Star,
@@ -85,6 +85,7 @@ export const ProductDetails = () => {
             src={activeImage}
             alt={`${product.name} view ${safeIndex + 1}`}
             referrerPolicy="no-referrer"
+            onError={(e) => handleImageFallback(e)}
             className="w-full h-full object-contain mix-blend-multiply p-8 transition-opacity duration-200"
           />
 
@@ -144,6 +145,7 @@ export const ProductDetails = () => {
                     src={imgUrl}
                     alt={`${product.name} thumbnail ${idx + 1}`}
                     referrerPolicy="no-referrer"
+                    onError={(e) => handleImageFallback(e)}
                     className="w-full h-full object-cover"
                   />
                   {idx === 0 && (

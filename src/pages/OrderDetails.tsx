@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
-import { formatCurrency, formatPaymentMethodLabel, getOrderBillingBreakdown, getProductFrontImage } from '../lib/utils';
+import { formatCurrency, formatPaymentMethodLabel, getOrderBillingBreakdown, getProductFrontImage, handleImageFallback } from '../lib/utils';
 import { db } from '../lib/firebase';
 import { ActiveDelivery } from '../lib/data';
 import {
@@ -374,6 +374,7 @@ export const OrderDetails = () => {
                   src={getProductFrontImage(item)}
                   alt={item.name}
                   referrerPolicy="no-referrer"
+                  onError={(e) => handleImageFallback(e)}
                   className="w-12 h-12 rounded-xl object-cover bg-gray-50 border border-gray-100"
                 />
                 <div>

@@ -3224,6 +3224,68 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
     };
   };
 
+  // Safely delete removed/orphaned media files from local uploads store and Cloudflare R2 (if configured)
+  const deleteMediaObjects = async (
+    urls: string[]
+  ): Promise<{ deletedLocalFiles: number; deletedR2Objects: number }> => {
+    const uniqueNames = new Set<string>();
+    const safeNameRe = /^(product|coupon|banner|proof)_[a-zA-Z0-9_.-]+\.(jpg|jpeg|png|webp)$/i;
+    for (const rawUrl of urls.slice(0, 250)) {
+      if (typeof rawUrl !== 'string') continue;
+      const trimmed = rawUrl.trim().split('?')[0];
+      if (!trimmed) continue;
+      const isLocalUpload = trimmed.startsWith('/uploads/');
+      const isR2Upload = Boolean(r2PublicUrl && trimmed.startsWith(`${r2PublicUrl}/`));
+      if (!isLocalUpload && !isR2Upload) continue;
+      const fileName = path.posix.basename(trimmed);
+      if (safeNameRe.test(fileName)) {
+        uniqueNames.add(fileName);
+      }
+    }
+
+    let deletedLocalFiles = 0;
+    let deletedR2Objects = 0;
+    const baseUploadsDir = path.resolve(uploadsDir) + path.sep;
+
+    for (const fileName of uniqueNames) {
+      const resolvedFile = path.resolve(uploadsDir, fileName);
+      if (resolvedFile.startsWith(baseUploadsDir)) {
+        try {
+          if (fs.existsSync(resolvedFile)) {
+            await fs.promises.unlink(resolvedFile);
+            deletedLocalFiles += 1;
+          }
+        } catch {
+          // non-fatal local unlink failure
+        }
+      }
+
+      if (hasR2) {
+        try {
+          const target = `${r2Endpoint}/${r2Bucket}/${fileName}`;
+          const emptyHash = sha256Hex('');
+          const signed = signR2Request('DELETE', target, emptyHash);
+          const delRes = await fetch(target, {
+            method: 'DELETE',
+            headers: {
+              'x-amz-content-sha256': emptyHash,
+              'x-amz-date': signed.amzDate,
+              Authorization: signed.authorization
+            },
+            signal: AbortSignal.timeout(4000)
+          });
+          if (delRes.ok || delRes.status === 204) {
+            deletedR2Objects += 1;
+          }
+        } catch {
+          // non-fatal R2 delete failure
+        }
+      }
+    }
+
+    return { deletedLocalFiles, deletedR2Objects };
+  };
+
   // Real measured storage & quota balances across all databases & cloud storage providers
   const getDatabasesReport = async () => {
     const entries: DatabaseStorageEntry[] = [];
@@ -3646,10 +3708,10 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
         };
       }
       return {
+        ...result,
         ok: true,
         action,
-        message: `Synced with Supabase Postgres: pushed ${result.pushedOrders} orders / ${result.pushedLedger} ledger rows, pulled ${result.pulledOrders} orders / ${result.pulledLedger} ledger rows.`,
-        ...result
+        message: `Synced with Supabase Postgres: pushed ${result.pushedOrders} orders / ${result.pushedLedger} ledger rows, pulled ${result.pulledOrders} orders / ${result.pulledLedger} ledger rows.`
       };
     }
 
@@ -4337,6 +4399,7 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
     deleteOrderHistoryRecords,
     getSqlAnalyticsSummary,
     uploadMediaObject,
+    deleteMediaObjects,
     verifyFirebaseAdminToken,
     verifyFirebaseUserToken,
     getVapidPublicKey,
