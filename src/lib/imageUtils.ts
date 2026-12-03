@@ -101,10 +101,31 @@ export async function uploadCompressedMedia(
     );
   }
 
-  return (await response.json()) as {
+  const payload = (await response.json()) as {
     url: string;
+    fileName?: string;
     sizeBytes: number;
     mimeType: string;
+  };
+
+  let normalizedUrl = typeof payload.url === 'string' ? payload.url.trim() : '';
+  if (normalizedUrl) {
+    try {
+      if (/^https?:\/\//i.test(normalizedUrl)) {
+        const parsed = new URL(normalizedUrl);
+        if (parsed.pathname.startsWith('/uploads/')) {
+          normalizedUrl = parsed.pathname;
+        }
+      }
+    } catch {
+      // keep original external/R2 URL
+    }
+  }
+
+  return {
+    url: normalizedUrl,
+    sizeBytes: payload.sizeBytes,
+    mimeType: payload.mimeType
   };
 }
 

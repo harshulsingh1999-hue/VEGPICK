@@ -623,22 +623,11 @@ export const CleanupDiagnosticsControlCenter: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block font-bold text-gray-600 mb-1">Prune Proof Photos After</label>
-                  <select
-                    value={cleanupForm.pruneOldProofUploadsDays}
-                    onChange={(e) =>
-                      setCleanupForm({
-                        ...cleanupForm,
-                        pruneOldProofUploadsDays: Number(e.target.value)
-                      })
-                    }
-                    className="w-full p-2.5 bg-white border border-gray-200 rounded-xl font-medium"
-                  >
-                    <option value={0}>Keep All (Off — Safest)</option>
-                    <option value={30}>Older than 30 Days</option>
-                    <option value={60}>Older than 60 Days</option>
-                    <option value={90}>Older than 90 Days</option>
-                  </select>
+                  <label className="block font-bold text-gray-600 mb-1">Saved &amp; Used Images Policy</label>
+                  <div className="w-full p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl font-bold text-emerald-800 text-[11px] flex items-center gap-1.5">
+                    <ShieldCheck size={14} className="shrink-0 text-emerald-600" />
+                    <span>Protected — Delete only in Images Control Center</span>
+                  </div>
                 </div>
 
                 <div>
@@ -742,7 +731,7 @@ export const CleanupDiagnosticsControlCenter: React.FC = () => {
                   >
                     <p className="text-xs font-bold">Standard CleanUp</p>
                     <p className="text-[10px] text-emerald-100 mt-0.5">
-                      Expired cache + orphan images + empty folders + WAL
+                      Expired cache + stale logs + empty folders + WAL (keeps all images)
                     </p>
                   </button>
 

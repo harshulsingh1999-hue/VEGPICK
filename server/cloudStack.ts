@@ -8,6 +8,10 @@ import { Ratelimit } from '@upstash/ratelimit';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import * as webPush from 'web-push';
 import { createMaintenanceDiagnostics } from './maintenanceDiagnostics.ts';
+import {
+  createDatabaseTableExplorer,
+  type ExplorerDbSource
+} from './databaseTableExplorer.ts';
 
 export interface FirebaseAppletMeta {
   projectId?: string;
@@ -333,6 +337,15 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
     }
 
     db.exec(`
+      CREATE TABLE IF NOT EXISTS media_blobs (
+        file_name TEXT PRIMARY KEY,
+        mime_type TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL DEFAULT 0,
+        data_base64 TEXT NOT NULL,
+        prefix TEXT NOT NULL DEFAULT 'product',
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_media_blobs_updated ON media_blobs(updated_at DESC);
       CREATE INDEX IF NOT EXISTS idx_push_uid ON push_subscriptions(uid);
       CREATE INDEX IF NOT EXISTS idx_push_role ON push_subscriptions(role);
       CREATE INDEX IF NOT EXISTS idx_push_device ON push_subscriptions(device_id);
@@ -382,6 +395,14 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
     let salvagedLedger: Array<Record<string, unknown>> = [];
     let salvagedConfigs: Array<{ key: string; value: string; updated_at: number }> = [];
     let salvagedDiags: Array<Record<string, unknown>> = [];
+    let salvagedMediaBlobs: Array<{
+      file_name: string;
+      mime_type: string;
+      size_bytes: number;
+      data_base64: string;
+      prefix: string;
+      updated_at: number;
+    }> = [];
 
     try {
       salvagedCatalog = (
@@ -453,6 +474,31 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
       ).filter((r) => typeof r.id === 'string' && r.id.length > 0 && typeof r.message === 'string' && r.message.length > 0);
     } catch {
       salvagedDiags = [];
+    }
+
+    try {
+      salvagedMediaBlobs = (
+        db
+          .prepare(
+            'SELECT file_name, mime_type, size_bytes, data_base64, prefix, updated_at FROM media_blobs'
+          )
+          .all() as Array<{
+          file_name: string;
+          mime_type: string;
+          size_bytes: number;
+          data_base64: string;
+          prefix: string;
+          updated_at: number;
+        }>
+      ).filter(
+        (r) =>
+          typeof r.file_name === 'string' &&
+          r.file_name.length > 0 &&
+          typeof r.data_base64 === 'string' &&
+          r.data_base64.length > 0
+      );
+    } catch {
+      salvagedMediaBlobs = [];
     }
 
     try {
@@ -545,6 +591,22 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
           Number(d.resolved) ? 1 : 0,
           Number(d.auto_healed) ? 1 : 0,
           Number(d.created_at) || Date.now()
+        );
+      }
+
+      const insMedia = cleanDb.prepare(
+        `INSERT OR REPLACE INTO media_blobs
+          (file_name, mime_type, size_bytes, data_base64, prefix, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      );
+      for (const m of salvagedMediaBlobs) {
+        insMedia.run(
+          m.file_name,
+          m.mime_type || 'image/webp',
+          Number(m.size_bytes) || 0,
+          m.data_base64,
+          m.prefix || 'product',
+          Number(m.updated_at) || Date.now()
         );
       }
     });
@@ -2654,25 +2716,9 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
       }
     }
 
-    let deletedProofFiles = 0;
-    const rawProofUrls = Array.isArray(input.proofImageUrls) ? input.proofImageUrls.slice(0, 500) : [];
-    const baseUploadsDir = path.resolve(uploadsDir) + path.sep;
-    for (const rawUrl of rawProofUrls) {
-      if (typeof rawUrl !== 'string' || !rawUrl.includes('/uploads/proof_')) continue;
-      const cleanedPath = rawUrl.split('?')[0];
-      const fileName = path.posix.basename(cleanedPath);
-      if (!/^proof_[a-zA-Z0-9_.-]+\.(jpg|jpeg|png|webp)$/i.test(fileName)) continue;
-      const resolvedFile = path.resolve(uploadsDir, fileName);
-      if (!resolvedFile.startsWith(baseUploadsDir)) continue;
-      try {
-        if (fs.existsSync(resolvedFile)) {
-          await fs.promises.unlink(resolvedFile);
-          deletedProofFiles += 1;
-        }
-      } catch {
-        // non-fatal file unlink error
-      }
-    }
+    // Saved & proof images are never deleted during order deletion;
+    // they remain preserved in storage and can only be deleted from Images Control Center.
+    const deletedProofFiles = 0;
 
     return {
       ok: true,
@@ -3171,12 +3217,153 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
     };
   };
 
-  // Upload media to Cloudflare R2 (SigV4 S3 PUT) if configured & selected, else persistent local /uploads store
+  const SAFE_MEDIA_FILE_RE = /^[a-zA-Z0-9_.-]+\.(jpg|jpeg|png|webp)$/i;
+
+  const classifyMediaPrefix = (
+    name: string
+  ): 'product' | 'coupon' | 'banner' | 'proof' | 'other' => {
+    const lower = name.toLowerCase();
+    if (lower.startsWith('product_')) return 'product';
+    if (lower.startsWith('coupon_')) return 'coupon';
+    if (lower.startsWith('banner_')) return 'banner';
+    if (lower.startsWith('proof_')) return 'proof';
+    return 'other';
+  };
+
+  const inferMimeFromFileName = (fileName: string): string => {
+    const lower = fileName.toLowerCase();
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    return 'image/webp';
+  };
+
+  const isValidImageBinary = (buffer: Buffer): boolean => {
+    if (!buffer || buffer.byteLength === 0 || buffer.byteLength > 500 * 1024) return false;
+    const isPng =
+      buffer.byteLength >= 8 &&
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47;
+    const isJpg =
+      buffer.byteLength >= 3 &&
+      buffer[0] === 0xff &&
+      buffer[1] === 0xd8 &&
+      buffer[2] === 0xff;
+    const isWebp =
+      buffer.byteLength >= 12 &&
+      buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buffer.subarray(8, 12).toString('ascii') === 'WEBP';
+    return isPng || isJpg || isWebp;
+  };
+
+  const extractManagedFileName = (rawUrl: string): string | null => {
+    if (typeof rawUrl !== 'string') return null;
+    const trimmed = rawUrl.trim().split('#')[0].split('?')[0];
+    if (!trimmed) return null;
+
+    if (trimmed.startsWith('/uploads/')) {
+      const name = path.posix.basename(trimmed);
+      return SAFE_MEDIA_FILE_RE.test(name) ? name : null;
+    }
+    if (trimmed.startsWith('uploads/')) {
+      const name = path.posix.basename(trimmed);
+      return SAFE_MEDIA_FILE_RE.test(name) ? name : null;
+    }
+    if (r2PublicUrl && trimmed.startsWith(`${r2PublicUrl}/`)) {
+      const name = path.posix.basename(trimmed);
+      return SAFE_MEDIA_FILE_RE.test(name) ? name : null;
+    }
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.pathname.startsWith('/uploads/')) {
+        const name = path.posix.basename(parsed.pathname);
+        return SAFE_MEDIA_FILE_RE.test(name) ? name : null;
+      }
+    } catch {
+      // not an absolute URL
+    }
+    return null;
+  };
+
+  const persistSqliteMediaBlob = (
+    fileName: string,
+    mimeType: string,
+    buffer: Buffer,
+    updatedAtMs = Date.now()
+  ): void => {
+    if (!SAFE_MEDIA_FILE_RE.test(fileName) || !buffer || buffer.byteLength === 0) return;
+    try {
+      sqlite
+        .prepare(
+          `INSERT OR REPLACE INTO media_blobs
+            (file_name, mime_type, size_bytes, data_base64, prefix, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          fileName,
+          mimeType || inferMimeFromFileName(fileName),
+          buffer.byteLength,
+          buffer.toString('base64'),
+          classifyMediaPrefix(fileName),
+          updatedAtMs
+        );
+    } catch {
+      // non-fatal sqlite blob persistence fallback
+    }
+  };
+
+  const mirrorMediaToSupabaseAsync = (
+    fileName: string,
+    mimeType: string,
+    buffer: Buffer,
+    updatedAtMs: number
+  ): void => {
+    if (!supabase) return;
+    void (async () => {
+      try {
+        await supabase.from('media_blobs').upsert(
+          {
+            file_name: fileName,
+            mime_type: mimeType,
+            size_bytes: buffer.byteLength,
+            data_base64: buffer.toString('base64'),
+            prefix: classifyMediaPrefix(fileName),
+            updated_at: updatedAtMs
+          },
+          { onConflict: 'file_name' }
+        );
+      } catch {
+        // Optional Supabase media_blobs table; silently ignore if schema not created
+      }
+    })();
+  };
+
+  const rehydrateLocalDiskFile = async (fileName: string, buffer: Buffer): Promise<void> => {
+    if (!SAFE_MEDIA_FILE_RE.test(fileName)) return;
+    const baseUploadsDir = path.resolve(uploadsDir) + path.sep;
+    const resolvedTarget = path.resolve(uploadsDir, fileName);
+    if (!resolvedTarget.startsWith(baseUploadsDir)) return;
+    try {
+      await fs.promises.mkdir(uploadsDir, { recursive: true });
+      await fs.promises.writeFile(resolvedTarget, buffer);
+    } catch {
+      // non-fatal disk write error
+    }
+  };
+
+  // Upload media to Cloudflare R2 (if configured & selected) AND always persist to local /uploads + SQLite WAL media_blobs
   const uploadMediaObject = async (
     buffer: Buffer,
     mimeType: string,
     fileName: string
   ): Promise<{ url: string; storageBackend: string }> => {
+    const nowMs = Date.now();
+    // 1. Always persist durable SQLite WAL copy + local disk copy so restarts/rebuilds never lose media
+    persistSqliteMediaBlob(fileName, mimeType, buffer, nowMs);
+    await rehydrateLocalDiskFile(fileName, buffer);
+    mirrorMediaToSupabaseAsync(fileName, mimeType, buffer, nowMs);
+
     const wantR2 =
       dbControlConfig.storageTarget === 'r2' ||
       (dbControlConfig.storageTarget === 'auto' && hasR2);
@@ -3203,47 +3390,160 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
         if (putRes.ok) {
           return {
             url: `${r2PublicUrl}/${fileName}`,
-            storageBackend: 'Cloudflare R2 (Zero-Egress CDN)'
+            storageBackend: 'Cloudflare R2 + SQLite Durable Mirror'
           };
         }
       } catch (err) {
         if (!dbControlConfig.autoFailoverEnabled && dbControlConfig.storageTarget === 'r2') {
           throw err;
         }
-        recordFailoverEvent('cloudflare-r2', 'express-local-uploads', 'R2 upload failed; saved to local store');
+        recordFailoverEvent('cloudflare-r2', 'express-sqlite-uploads', 'R2 upload failed; saved to SQLite & local /uploads');
       }
     } else if (dbControlConfig.storageTarget === 'r2' && !hasR2 && !dbControlConfig.autoFailoverEnabled) {
       throw new Error('Cloudflare R2 credentials not configured and auto-failover is disabled.');
     }
 
-    const targetPath = path.join(uploadsDir, fileName);
-    await fs.promises.writeFile(targetPath, buffer);
     return {
       url: `/uploads/${fileName}`,
-      storageBackend: 'Express Static Media Store'
+      storageBackend: 'SQLite Durable Blob + Express /uploads'
     };
   };
 
-  // Safely delete removed/orphaned media files from local uploads store and Cloudflare R2 (if configured)
+  // Self-healing media lookup for /uploads/:fileName when disk file is missing after container restart or node switch
+  const resolveMediaBlob = async (
+    rawFileName: string
+  ): Promise<{ buffer: Buffer; mimeType: string; source: string } | null> => {
+    const cleanName = path.posix.basename(String(rawFileName || '').split('?')[0].trim());
+    if (!SAFE_MEDIA_FILE_RE.test(cleanName)) return null;
+
+    // 1. Check local disk first
+    const baseUploadsDir = path.resolve(uploadsDir) + path.sep;
+    const localTarget = path.resolve(uploadsDir, cleanName);
+    if (localTarget.startsWith(baseUploadsDir) && fs.existsSync(localTarget)) {
+      try {
+        const diskBuf = await fs.promises.readFile(localTarget);
+        if (diskBuf.byteLength > 0) {
+          return {
+            buffer: diskBuf,
+            mimeType: inferMimeFromFileName(cleanName),
+            source: 'local-disk'
+          };
+        }
+      } catch {
+        // continue to durable backends
+      }
+    }
+
+    // 2. Check SQLite WAL durable media_blobs
+    try {
+      const row = sqlite
+        .prepare('SELECT mime_type, data_base64 FROM media_blobs WHERE file_name = ? LIMIT 1')
+        .get(cleanName) as { mime_type?: string; data_base64?: string } | undefined;
+      if (row?.data_base64) {
+        const buf = Buffer.from(row.data_base64, 'base64');
+        if (buf.byteLength > 0) {
+          await rehydrateLocalDiskFile(cleanName, buf);
+          return {
+            buffer: buf,
+            mimeType: row.mime_type || inferMimeFromFileName(cleanName),
+            source: 'sqlite-blob-rehydrated'
+          };
+        }
+      }
+    } catch {
+      // ignore sqlite read failure
+    }
+
+    // 3. Check Cloudflare R2 (if configured)
+    if (hasR2) {
+      try {
+        const target = `${r2Endpoint}/${r2Bucket}/${cleanName}`;
+        const emptyHash = sha256Hex('');
+        const signed = signR2Request('GET', target, emptyHash);
+        const r2Res = await fetch(target, {
+          method: 'GET',
+          headers: {
+            'x-amz-content-sha256': emptyHash,
+            'x-amz-date': signed.amzDate,
+            Authorization: signed.authorization
+          },
+          signal: AbortSignal.timeout(4500)
+        });
+        if (r2Res.ok) {
+          const buf = Buffer.from(await r2Res.arrayBuffer());
+          if (isValidImageBinary(buf)) {
+            const mimeType = r2Res.headers.get('content-type') || inferMimeFromFileName(cleanName);
+            persistSqliteMediaBlob(cleanName, mimeType, buf);
+            await rehydrateLocalDiskFile(cleanName, buf);
+            return { buffer: buf, mimeType, source: 'r2-rehydrated' };
+          }
+        }
+      } catch {
+        // non-fatal R2 lookup
+      }
+    }
+
+    // 4. Check Supabase PostgreSQL media_blobs mirror (if configured)
+    if (supabase) {
+      try {
+        const { data } = await supabase
+          .from('media_blobs')
+          .select('mime_type, data_base64')
+          .eq('file_name', cleanName)
+          .maybeSingle();
+        const row = data as { mime_type?: string; data_base64?: string } | null;
+        if (row?.data_base64) {
+          const buf = Buffer.from(row.data_base64, 'base64');
+          if (isValidImageBinary(buf)) {
+            const mimeType = row.mime_type || inferMimeFromFileName(cleanName);
+            persistSqliteMediaBlob(cleanName, mimeType, buf);
+            await rehydrateLocalDiskFile(cleanName, buf);
+            return { buffer: buf, mimeType, source: 'supabase-rehydrated' };
+          }
+        }
+      } catch {
+        // ignore if table absent
+      }
+    }
+
+    // 5. Check external peer server nodes (multi-server failover synchronization)
+    for (const node of serverControlConfig.serverNodes) {
+      if (!node.enabled || !node.url || !node.url.startsWith('https://')) continue;
+      try {
+        const peerRes = await fetch(`${node.url.replace(/\/+$/, '')}/uploads/${cleanName}`, {
+          method: 'GET',
+          signal: AbortSignal.timeout(3000)
+        });
+        if (!peerRes.ok) continue;
+        const ctype = (peerRes.headers.get('content-type') || '').toLowerCase();
+        if (!ctype.startsWith('image/')) continue;
+        const buf = Buffer.from(await peerRes.arrayBuffer());
+        if (!isValidImageBinary(buf)) continue;
+        persistSqliteMediaBlob(cleanName, ctype, buf);
+        await rehydrateLocalDiskFile(cleanName, buf);
+        return { buffer: buf, mimeType: ctype, source: `peer-${node.id}-rehydrated` };
+      } catch {
+        // try next peer node
+      }
+    }
+
+    return null;
+  };
+
+  // Safely delete removed/orphaned media files ONLY when invoked from Images Control Center
   const deleteMediaObjects = async (
     urls: string[]
-  ): Promise<{ deletedLocalFiles: number; deletedR2Objects: number }> => {
+  ): Promise<{ deletedLocalFiles: number; deletedSqliteBlobs: number; deletedR2Objects: number }> => {
     const uniqueNames = new Set<string>();
-    const safeNameRe = /^(product|coupon|banner|proof)_[a-zA-Z0-9_.-]+\.(jpg|jpeg|png|webp)$/i;
     for (const rawUrl of urls.slice(0, 250)) {
-      if (typeof rawUrl !== 'string') continue;
-      const trimmed = rawUrl.trim().split('?')[0];
-      if (!trimmed) continue;
-      const isLocalUpload = trimmed.startsWith('/uploads/');
-      const isR2Upload = Boolean(r2PublicUrl && trimmed.startsWith(`${r2PublicUrl}/`));
-      if (!isLocalUpload && !isR2Upload) continue;
-      const fileName = path.posix.basename(trimmed);
-      if (safeNameRe.test(fileName)) {
+      const fileName = extractManagedFileName(rawUrl);
+      if (fileName) {
         uniqueNames.add(fileName);
       }
     }
 
     let deletedLocalFiles = 0;
+    let deletedSqliteBlobs = 0;
     let deletedR2Objects = 0;
     const baseUploadsDir = path.resolve(uploadsDir) + path.sep;
 
@@ -3258,6 +3558,23 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
         } catch {
           // non-fatal local unlink failure
         }
+      }
+
+      try {
+        const info = sqlite.prepare('DELETE FROM media_blobs WHERE file_name = ?').run(fileName);
+        if (info.changes > 0) deletedSqliteBlobs += info.changes;
+      } catch {
+        // non-fatal sqlite delete
+      }
+
+      if (supabase) {
+        void (async () => {
+          try {
+            await supabase.from('media_blobs').delete().eq('file_name', fileName);
+          } catch {
+            // ignore if table absent
+          }
+        })();
       }
 
       if (hasR2) {
@@ -3283,7 +3600,212 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
       }
     }
 
-    return { deletedLocalFiles, deletedR2Objects };
+    return { deletedLocalFiles, deletedSqliteBlobs, deletedR2Objects };
+  };
+
+  interface StoredMediaFileEntry {
+    url: string;
+    fileName: string;
+    prefix: 'product' | 'coupon' | 'banner' | 'proof' | 'system' | 'other';
+    storageBackend: 'local' | 'r2' | 'public';
+    sizeBytes: number;
+    updatedAt: string;
+  }
+
+  const listMediaObjects = async (): Promise<{
+    localFiles: StoredMediaFileEntry[];
+    r2Objects: StoredMediaFileEntry[];
+    systemAssets: StoredMediaFileEntry[];
+    hasR2: boolean;
+    r2Bucket: string;
+    r2PublicUrl: string;
+    sqliteBackedCount: number;
+    checkedAt: string;
+  }> => {
+    const imageFileRe = /\.(jpg|jpeg|png|webp|ico)$/i;
+    const localMap = new Map<string, StoredMediaFileEntry>();
+    const r2Objects: StoredMediaFileEntry[] = [];
+    const systemAssets: StoredMediaFileEntry[] = [];
+
+    // 1a. Load SQLite WAL media_blobs and backfill any missing files onto local disk
+    const sqliteBlobNames = new Set<string>();
+    try {
+      const blobRows = sqlite
+        .prepare('SELECT file_name, mime_type, size_bytes, data_base64, prefix, updated_at FROM media_blobs')
+        .all() as Array<{
+        file_name: string;
+        mime_type: string;
+        size_bytes: number;
+        data_base64: string;
+        prefix: string;
+        updated_at: number;
+      }>;
+      for (const row of blobRows) {
+        if (!SAFE_MEDIA_FILE_RE.test(row.file_name) || !row.data_base64) continue;
+        sqliteBlobNames.add(row.file_name);
+        const diskPath = path.join(uploadsDir, row.file_name);
+        if (!fs.existsSync(diskPath)) {
+          try {
+            const buf = Buffer.from(row.data_base64, 'base64');
+            if (buf.byteLength > 0) {
+              await rehydrateLocalDiskFile(row.file_name, buf);
+            }
+          } catch {
+            // non-fatal rehydrate error
+          }
+        }
+        const prefixVal = row.prefix;
+        const normalizedPrefix: StoredMediaFileEntry['prefix'] =
+          prefixVal === 'product' ||
+          prefixVal === 'coupon' ||
+          prefixVal === 'banner' ||
+          prefixVal === 'proof'
+            ? prefixVal
+            : classifyMediaPrefix(row.file_name);
+        localMap.set(row.file_name, {
+          url: `/uploads/${row.file_name}`,
+          fileName: row.file_name,
+          prefix: normalizedPrefix,
+          storageBackend: 'local',
+          sizeBytes: Number(row.size_bytes) || 0,
+          updatedAt: new Date(Number(row.updated_at) || Date.now()).toISOString()
+        });
+      }
+    } catch {
+      // ignore sqlite blob scan error
+    }
+
+    // 1b. Scan Express local /uploads directory and backfill any disk-only files into SQLite media_blobs
+    try {
+      const names = await fs.promises.readdir(uploadsDir, { withFileTypes: true });
+      for (const entry of names) {
+        if (!entry.isFile() || !imageFileRe.test(entry.name)) continue;
+        try {
+          const fullPath = path.join(uploadsDir, entry.name);
+          const st = await fs.promises.stat(fullPath);
+          if (SAFE_MEDIA_FILE_RE.test(entry.name) && !sqliteBlobNames.has(entry.name) && st.size > 0 && st.size <= 350 * 1024) {
+            try {
+              const diskBuf = await fs.promises.readFile(fullPath);
+              persistSqliteMediaBlob(entry.name, inferMimeFromFileName(entry.name), diskBuf, st.mtimeMs);
+              sqliteBlobNames.add(entry.name);
+            } catch {
+              // ignore backfill error
+            }
+          }
+          localMap.set(entry.name, {
+            url: `/uploads/${entry.name}`,
+            fileName: entry.name,
+            prefix: classifyMediaPrefix(entry.name),
+            storageBackend: 'local',
+            sizeBytes: st.size,
+            updatedAt: st.mtime.toISOString()
+          });
+        } catch {
+          // ignore unreadable entry
+        }
+      }
+    } catch {
+      // ignore missing uploads dir
+    }
+
+    const localFiles = Array.from(localMap.values()).sort((a, b) =>
+      b.updatedAt.localeCompare(a.updatedAt)
+    );
+
+    // 2. Cloudflare R2 bucket objects (if configured)
+    if (hasR2) {
+      try {
+        let continuationToken = '';
+        for (let page = 0; page < 5; page += 1) {
+          const queryParams = new URLSearchParams({
+            'list-type': '2',
+            'max-keys': '1000'
+          });
+          if (continuationToken) {
+            queryParams.set('continuation-token', continuationToken);
+          }
+          const listUrl = `${r2Endpoint}/${r2Bucket}?${queryParams.toString()}`;
+          const payloadHash = sha256Hex('');
+          const signed = signR2Request('GET', listUrl, payloadHash);
+          const listRes = await fetch(listUrl, {
+            headers: {
+              'x-amz-content-sha256': payloadHash,
+              'x-amz-date': signed.amzDate,
+              Authorization: signed.authorization
+            },
+            signal: AbortSignal.timeout(4500)
+          });
+          if (!listRes.ok) break;
+          const xml = await listRes.text();
+          const contentBlocks = [...xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)];
+          for (const block of contentBlocks) {
+            const inner = block[1] || '';
+            const keyMatch = inner.match(/<Key>([^<]+)<\/Key>/);
+            const sizeMatch = inner.match(/<Size>(\d+)<\/Size>/);
+            const modMatch = inner.match(/<LastModified>([^<]+)<\/LastModified>/);
+            const key = keyMatch ? keyMatch[1].trim() : '';
+            if (!key || !imageFileRe.test(key)) continue;
+            r2Objects.push({
+              url: `${r2PublicUrl}/${key}`,
+              fileName: key,
+              prefix: classifyMediaPrefix(key),
+              storageBackend: 'r2',
+              sizeBytes: sizeMatch ? Number(sizeMatch[1]) || 0 : 0,
+              updatedAt: modMatch ? modMatch[1].trim() : new Date().toISOString()
+            });
+          }
+          const truncated = /<IsTruncated>true<\/IsTruncated>/i.test(xml);
+          const nextTokenMatch = xml.match(/<NextContinuationToken>([^<]+)<\/NextContinuationToken>/);
+          if (!truncated || !nextTokenMatch?.[1]) break;
+          continuationToken = nextTokenMatch[1].trim();
+        }
+        r2Objects.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      } catch {
+        // non-fatal R2 list failure
+      }
+    }
+
+    // 3. Protected Public Static App & PWA Brand Icons
+    const publicDir = path.join(rootDir, 'public');
+    const knownPublicIcons = [
+      'app-logo.png',
+      'pwa-512x512.png',
+      'pwa-192x192.png',
+      'pwa-maskable-512x512.png',
+      'apple-touch-icon.png',
+      'favicon.ico'
+    ];
+    for (const fileName of knownPublicIcons) {
+      const fullPath = path.join(publicDir, fileName);
+      try {
+        if (fs.existsSync(fullPath)) {
+          const st = await fs.promises.stat(fullPath);
+          if (st.isFile()) {
+            systemAssets.push({
+              url: `/${fileName}`,
+              fileName,
+              prefix: 'system',
+              storageBackend: 'public',
+              sizeBytes: st.size,
+              updatedAt: st.mtime.toISOString()
+            });
+          }
+        }
+      } catch {
+        // ignore missing public asset
+      }
+    }
+
+    return {
+      localFiles,
+      r2Objects,
+      systemAssets,
+      hasR2,
+      r2Bucket,
+      r2PublicUrl,
+      sqliteBackedCount: localFiles.length,
+      checkedAt: new Date().toISOString()
+    };
   };
 
   // Real measured storage & quota balances across all databases & cloud storage providers
@@ -3364,7 +3886,8 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
     const orderRows = safeCount('order_archive');
     const ledgerRows = safeCount('wallet_ledger_archive');
     const cfgRows = safeCount('cloud_control_config');
-    const totalSqliteRows = catalogRows + orderRows + ledgerRows + cfgRows;
+    const mediaBlobRows = safeCount('media_blobs');
+    const totalSqliteRows = catalogRows + orderRows + ledgerRows + cfgRows + mediaBlobRows;
     const sqliteLatency = Math.max(1, Math.round(performance.now() - sqliteStart));
 
     let diskAvailBytes: number | null = null;
@@ -3380,7 +3903,7 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
     entries.push({
       id: 'sqlite',
       name: 'SQLite WAL Edge Replica',
-      role: 'Zero-Latency Local Snapshot Failover, Analytics & Control Config',
+      role: 'Zero-Latency Local Snapshot Failover, Analytics & Durable Media Blobs',
       provider: 'Embedded better-sqlite3 (WAL Mode)',
       status: 'connected',
       latencyMs: sqliteLatency,
@@ -3398,6 +3921,7 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
         catalogSnapshots: catalogRows,
         archivedOrders: orderRows,
         walletLedgerRows: ledgerRows,
+        mediaBlobs: mediaBlobRows,
         configKeys: cfgRows
       }
     });
@@ -4350,6 +4874,12 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
     writeControlJson
   });
 
+  const tableExplorer = createDatabaseTableExplorer({
+    sqlite,
+    getSupabaseClient: () => supabase,
+    invalidateCatalogCache
+  });
+
   if (sqliteRecoveredReason) {
     try {
       maintenance.recordDiagnosticEvent({
@@ -4399,7 +4929,9 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
     deleteOrderHistoryRecords,
     getSqlAnalyticsSummary,
     uploadMediaObject,
+    resolveMediaBlob,
     deleteMediaObjects,
+    listMediaObjects,
     verifyFirebaseAdminToken,
     verifyFirebaseUserToken,
     getVapidPublicKey,
@@ -4416,6 +4948,27 @@ export function createCloudStack(rootDir: string, firebaseMeta: FirebaseAppletMe
     updateServerControlConfig,
     getDatabasesReport,
     runDatabaseAction,
+    tableExplorer,
+    listDatabaseTables: tableExplorer.listTablesOverview,
+    listDatabaseTableRows: (params: {
+      source: ExplorerDbSource;
+      table: string;
+      search?: string;
+      limit?: number;
+      offset?: number;
+    }) => tableExplorer.listTableRows(params),
+    upsertDatabaseTableRow: (params: {
+      source: ExplorerDbSource;
+      table: string;
+      mode: 'create' | 'update';
+      primaryKeyValues?: Record<string, string | number>;
+      row: Record<string, unknown>;
+    }) => tableExplorer.upsertTableRow(params),
+    deleteDatabaseTableRows: (params: {
+      source: ExplorerDbSource;
+      table: string;
+      keys: Array<Record<string, string | number>>;
+    }) => tableExplorer.deleteTableRows(params),
     getServersAndApisReport,
     probeServerOrApi,
     recordApiUsage,

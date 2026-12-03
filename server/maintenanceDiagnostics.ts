@@ -202,7 +202,10 @@ export function createMaintenanceDiagnostics(deps: MaintenanceDeps) {
     updatedAt: new Date().toISOString()
   };
 
-  let cleanupConfig: CleanupControlConfig = readControlJson('cleanup_control', DEFAULT_CLEANUP_CONFIG);
+  let cleanupConfig: CleanupControlConfig = {
+    ...readControlJson('cleanup_control', DEFAULT_CLEANUP_CONFIG),
+    pruneOldProofUploadsDays: 0
+  };
   let diagnosticsConfig: AppDiagnosticsControlConfig = readControlJson(
     'app_diagnostics_control',
     DEFAULT_DIAGNOSTICS_CONFIG
@@ -441,10 +444,8 @@ export function createMaintenanceDiagnostics(deps: MaintenanceDeps) {
         typeof patch.checkpointSqliteWal === 'boolean'
           ? patch.checkpointSqliteWal
           : cleanupConfig.checkpointSqliteWal,
-      pruneOldProofUploadsDays:
-        typeof patch.pruneOldProofUploadsDays === 'number'
-          ? Math.max(0, Math.min(365, Math.round(patch.pruneOldProofUploadsDays)))
-          : cleanupConfig.pruneOldProofUploadsDays,
+      // Images are never deleted by CleanUp — only deleted from Images Control Center
+      pruneOldProofUploadsDays: 0,
       updatedAt: new Date().toISOString()
     });
     return cleanupConfig;
@@ -525,93 +526,42 @@ export function createMaintenanceDiagnostics(deps: MaintenanceDeps) {
       walBytesReclaimed = Math.max(0, beforeWal - afterWal);
     }
 
-    let orphanProofsRemoved = 0;
-    let orphanCatalogMediaRemoved = 0;
+    // Clean-Up NEVER deletes saved or used image files (proofs, products, coupons, banners, etc.).
+    // Images can ONLY be deleted from app data via the Images Control Center.
+    const orphanProofsRemoved = 0;
+    const orphanCatalogMediaRemoved = 0;
     let emptyFoldersRemoved = 0;
-    let proofBytesFreed = 0;
-    const proofDays =
-      typeof options?.pruneProofDaysOverride === 'number'
-        ? options.pruneProofDaysOverride
-        : cfg.pruneOldProofUploadsDays;
-
-    // Gather currently active catalog image filenames so orphaned product/coupon/banner uploads can be pruned safely
-    let activeCatalogJson = '';
-    try {
-      const liveCatalog = await fetchPublicCatalogFromFirestore();
-      if (liveCatalog) {
-        activeCatalogJson = JSON.stringify({
-          products: liveCatalog.products,
-          coupons: liveCatalog.coupons,
-          banners: liveCatalog.banners || []
-        });
-      } else {
-        const snapRow = sqlite
-          .prepare('SELECT payload FROM catalog_snapshot WHERE id = ?')
-          .get('storefront') as { payload?: string } | undefined;
-        if (snapRow?.payload) {
-          activeCatalogJson = snapRow.payload;
-        }
-      }
-    } catch {
-      activeCatalogJson = '';
-    }
-
-    const proofCutoff = proofDays > 0 ? now - proofDays * 86_400_000 : null;
-    const orphanCatalogCutoff = now - 10 * 60_000; // 10 min grace period for in-flight modal uploads
+    const proofBytesFreed = 0;
 
     try {
       const entries = await fs.promises.readdir(uploadsDir, { withFileTypes: true });
       for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
         const entryPath = path.join(uploadsDir, entry.name);
-        if (entry.isDirectory()) {
-          // Prune leftover empty subfolders inside uploads/
-          try {
-            const sub = await fs.promises.readdir(entryPath);
-            if (sub.length === 0) {
-              await fs.promises.rmdir(entryPath);
-              emptyFoldersRemoved += 1;
-            }
-          } catch {
-            // ignore folder check errors
+        // Prune leftover empty subfolders inside uploads/ without touching any image files
+        try {
+          const sub = await fs.promises.readdir(entryPath);
+          if (sub.length === 0) {
+            await fs.promises.rmdir(entryPath);
+            emptyFoldersRemoved += 1;
           }
-          continue;
-        }
-        if (!entry.isFile()) continue;
-
-        const st = await fs.promises.stat(entryPath);
-        if (proofCutoff !== null && entry.name.startsWith('proof_') && st.mtimeMs < proofCutoff) {
-          await fs.promises.unlink(entryPath);
-          orphanProofsRemoved += 1;
-          proofBytesFreed += st.size;
-          continue;
-        }
-
-        if (
-          mode === 'manual' &&
-          activeCatalogJson &&
-          /^(product|coupon|banner)_/i.test(entry.name) &&
-          st.mtimeMs < orphanCatalogCutoff &&
-          !activeCatalogJson.includes(entry.name)
-        ) {
-          await fs.promises.unlink(entryPath);
-          orphanCatalogMediaRemoved += 1;
-          proofBytesFreed += st.size;
+        } catch {
+          // ignore folder check errors
         }
       }
     } catch {
-      // ignore upload cleanup errors
+      // ignore upload folder scan errors
     }
 
     const bytesFreed = walBytesReclaimed + proofBytesFreed;
     const durationMs = Math.max(1, Math.round(performance.now() - startMs));
     const ranAt = new Date().toISOString();
-    const removedMediaTotal = orphanProofsRemoved + orphanCatalogMediaRemoved;
     const summary =
       `${mode === 'auto' ? 'Auto' : 'Manual'} CleanUp complete in ${durationMs}ms: ` +
       `${expiredL1Removed} L1 cache entry/entries, ${rateBucketsCleared} rate bucket(s), ` +
       `${oldTelemetryRowsRemoved + oldDiagnosticRowsRemoved} stale DB log row(s), ` +
-      `${removedMediaTotal} orphaned image(s), ${emptyFoldersRemoved} empty folder(s), ` +
-      `${formatBytesShort(bytesFreed)} storage/WAL reclaimed.`;
+      `${emptyFoldersRemoved} empty folder(s), ${formatBytesShort(bytesFreed)} cache/WAL reclaimed ` +
+      `(0 images deleted — protected by Images Control Center).`;
 
     const stats = {
       expiredL1Removed,

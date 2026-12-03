@@ -13,6 +13,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { adminApiFetch } from '../../lib/apiClient';
+import { DatabaseTableExplorer } from './DatabaseTableExplorer';
 
 interface DatabaseStorageEntry {
   id: string;
@@ -487,6 +488,9 @@ export const DatabaseControlCenter: React.FC = () => {
           })}
         </div>
       )}
+
+      {/* Database Tables & Records Manager (Add, Edit & Delete across Firestore, SQLite WAL & Supabase) */}
+      <DatabaseTableExplorer onDataMutated={() => void fetchReport()} />
 
       <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 text-xs text-blue-900 flex items-start gap-2.5">
         <ShieldCheck size={18} className="shrink-0 text-blue-600 mt-0.5" />

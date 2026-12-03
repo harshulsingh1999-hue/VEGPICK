@@ -33,6 +33,7 @@ import { ServerApiControlCenter } from '../../components/admin/ServerApiControlC
 import { CleanupDiagnosticsControlCenter } from '../../components/admin/CleanupDiagnosticsControlCenter';
 import { DeliverySlotControlCenter } from '../../components/admin/DeliverySlotControlCenter';
 import { BannerDesignerControlCenter } from '../../components/admin/BannerDesignerControlCenter';
+import { ImagesControlCenter } from '../../components/admin/ImagesControlCenter';
 import { AppLogo } from '../../components/AppLogo';
 import { BillPrintModal } from '../../components/BillPrintModal';
 
@@ -64,6 +65,7 @@ const TABS = [
   { id: 'payments', label: 'Payment Management', icon: CreditCard },
   { id: 'offers', label: 'Offers & Coupons', icon: Tag },
   { id: 'banners', label: 'Banner Designer', icon: Palette },
+  { id: 'images', label: 'Images Control Center', icon: ImageIcon },
   { id: 'reports', label: 'Reports & Analytics', icon: BarChart3 },
   { id: 'support', label: 'Complaint & Support', icon: MessageSquare },
   { id: 'settings', label: 'App Settings', icon: Settings },
@@ -308,14 +310,12 @@ export const AdminDashboard = () => {
   const [deleteEndDate, setDeleteEndDate] = useState(format(subDays(new Date(), 1), 'yyyy-MM-dd'));
   const [deleteIncludeActive, setDeleteIncludeActive] = useState(false);
   const [deleteLedgerToo, setDeleteLedgerToo] = useState(false);
-  const [deletePhotosToo, setDeletePhotosToo] = useState(true);
   const [deletePreviewResult, setDeletePreviewResult] = useState<PreviewOrderDeletionResult | null>(null);
   const [previewingDeletion, setPreviewingDeletion] = useState(false);
   const [executingDeletion, setExecutingDeletion] = useState(false);
 
   const [manualDeleteOrdersTarget, setManualDeleteOrdersTarget] = useState<Order[] | null>(null);
   const [manualDeleteTargetLedger, setManualDeleteTargetLedger] = useState(false);
-  const [manualDeleteTargetPhotos, setManualDeleteTargetPhotos] = useState(true);
   const [manualDeleteTargetBusy, setManualDeleteTargetBusy] = useState(false);
 
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
@@ -1253,7 +1253,6 @@ export const AdminDashboard = () => {
                       const picked = allOrders.filter((o) => selectedOrderIds.includes(o.id));
                       if (picked.length > 0) {
                         setManualDeleteTargetLedger(false);
-                        setManualDeleteTargetPhotos(true);
                         setManualDeleteOrdersTarget(picked);
                       }
                     }}
@@ -1369,7 +1368,6 @@ export const AdminDashboard = () => {
                                 type="button"
                                 onClick={() => {
                                   setManualDeleteTargetLedger(false);
-                                  setManualDeleteTargetPhotos(true);
                                   setManualDeleteOrdersTarget([order]);
                                 }}
                                 className="inline-flex items-center gap-1 text-[11px] font-bold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 px-2 py-1 rounded-lg transition whitespace-nowrap"
@@ -2235,6 +2233,9 @@ export const AdminDashboard = () => {
 
       case 'banners':
         return <BannerDesignerControlCenter />;
+
+      case 'images':
+        return <ImagesControlCenter />;
 
       // 8. Reports & Analytics
       case 'reports': {
@@ -4370,22 +4371,12 @@ export const AdminDashboard = () => {
                 </div>
               </label>
 
-              <label className="flex items-start gap-2.5 p-2.5 rounded-xl border border-gray-200 bg-white cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={deletePhotosToo}
-                  onChange={(e) => setDeletePhotosToo(e.target.checked)}
-                  className="mt-0.5 rounded border-gray-300 text-red-600 focus:ring-red-500"
-                />
-                <div>
-                  <span className="font-bold text-gray-800 block">
-                    Delete Uploaded Delivery Proof Photos on Server Disk
-                  </span>
-                  <span className="text-gray-500">
-                    Frees disk storage used by locally uploaded delivery proof snapshots for these deleted orders.
-                  </span>
-                </div>
-              </label>
+              <div className="p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/60 text-emerald-900">
+                <span className="font-bold block">Delivery Proof Images Preserved</span>
+                <span className="text-emerald-800">
+                  Saved proof photos are never deleted here. You can inspect or delete them anytime in <strong>Images Control Center</strong>.
+                </span>
+              </div>
             </div>
 
             {/* Step 1: Preview Matching Orders */}
@@ -4491,12 +4482,12 @@ export const AdminDashboard = () => {
                           const outcome = await deleteOrdersManually({
                             ordersToDelete: deletePreviewResult.orders,
                             deleteLedgerEntries: deleteLedgerToo,
-                            deleteProofPhotos: deletePhotosToo
+                            deleteProofPhotos: false
                           });
                           const deletedSet = new Set(deletePreviewResult.orders.map((o) => o.id));
                           setSelectedOrderIds((prev) => prev.filter((id) => !deletedSet.has(id)));
                           showToast(
-                            `Manually deleted ${outcome.deletedOrdersCount} orders (${outcome.sqliteDeletedRows} SQLite / ${outcome.supabaseDeletedRows} Supabase archive rows, ${outcome.deletedLedgerCount} ledger rows, ${outcome.deletedProofFilesCount} proof photos).`,
+                            `Manually deleted ${outcome.deletedOrdersCount} orders (${outcome.sqliteDeletedRows} SQLite / ${outcome.supabaseDeletedRows} Supabase archive rows, ${outcome.deletedLedgerCount} ledger rows).`,
                             'success'
                           );
                           setShowDateDeleteModal(false);
@@ -4572,15 +4563,9 @@ export const AdminDashboard = () => {
                 />
                 Also delete linked rider wallet ledger entries
               </label>
-              <label className="flex items-center gap-2 text-gray-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={manualDeleteTargetPhotos}
-                  onChange={(e) => setManualDeleteTargetPhotos(e.target.checked)}
-                  className="rounded border-gray-300 text-red-600"
-                />
-                Delete uploaded delivery proof photos on server disk
-              </label>
+              <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg p-2">
+                Saved delivery proof images remain protected and can only be deleted in <strong>Images Control Center</strong>.
+              </p>
             </div>
 
             <div className="flex gap-2 pt-2">
@@ -4601,7 +4586,7 @@ export const AdminDashboard = () => {
                     const outcome = await deleteOrdersManually({
                       ordersToDelete: manualDeleteOrdersTarget,
                       deleteLedgerEntries: manualDeleteTargetLedger,
-                      deleteProofPhotos: manualDeleteTargetPhotos
+                      deleteProofPhotos: false
                     });
                     const deletedSet = new Set(manualDeleteOrdersTarget.map((o) => o.id));
                     setSelectedOrderIds((prev) => prev.filter((id) => !deletedSet.has(id)));

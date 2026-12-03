@@ -385,6 +385,7 @@ async function startServer() {
       const stored = await cloud.uploadMediaObject(buffer, body.mimeType!, fileName);
       res.status(201).json({
         url: stored.url,
+        fileName,
         sizeBytes: buffer.byteLength,
         mimeType: body.mimeType,
         storageBackend: stored.storageBackend
@@ -392,6 +393,17 @@ async function startServer() {
     } catch (err) {
       console.error('Failed to persist uploaded media:', err);
       res.status(500).json({ error: 'Unable to store uploaded media file.' });
+    }
+  });
+
+  app.get('/api/admin/media/inventory', requireAdmin, async (_req, res) => {
+    try {
+      const inventory = await cloud.listMediaObjects();
+      res.json({ ok: true, ...inventory });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to scan media inventory.'
+      });
     }
   });
 
@@ -1163,6 +1175,72 @@ async function startServer() {
     res.status(result.ok ? 200 : 400).json(result);
   });
 
+  // Super Admin Database Table Explorer CRUD (SQLite WAL & Supabase Postgres)
+  app.get('/api/admin/databases/tables', requireAdmin, async (_req, res) => {
+    try {
+      const overview = await cloud.listDatabaseTables();
+      res.json(overview);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to list database tables.'
+      });
+    }
+  });
+
+  app.get('/api/admin/databases/tables/rows', requireAdmin, async (req, res) => {
+    const source = req.query.source === 'supabase' ? 'supabase' : 'sqlite';
+    const table = typeof req.query.table === 'string' ? req.query.table.trim() : '';
+    const search = typeof req.query.search === 'string' ? req.query.search : '';
+    const limitVal = Number(req.query.limit || 50);
+    const offsetVal = Number(req.query.offset || 0);
+    const result = await cloud.listDatabaseTableRows({
+      source,
+      table,
+      search,
+      limit: Number.isFinite(limitVal) ? limitVal : 50,
+      offset: Number.isFinite(offsetVal) ? offsetVal : 0
+    });
+    res.status(result.ok ? 200 : 400).json(result);
+  });
+
+  app.post('/api/admin/databases/tables/upsert', requireAdmin, async (req, res) => {
+    const body = (req.body || {}) as {
+      source?: string;
+      table?: string;
+      mode?: string;
+      primaryKeyValues?: Record<string, string | number>;
+      row?: Record<string, unknown>;
+    };
+    const source = body.source === 'supabase' ? 'supabase' : 'sqlite';
+    const table = typeof body.table === 'string' ? body.table.trim() : '';
+    const mode = body.mode === 'update' ? 'update' : 'create';
+    const result = await cloud.upsertDatabaseTableRow({
+      source,
+      table,
+      mode,
+      primaryKeyValues: body.primaryKeyValues || {},
+      row: body.row && typeof body.row === 'object' ? body.row : {}
+    });
+    res.status(result.ok ? 200 : 400).json(result);
+  });
+
+  app.post('/api/admin/databases/tables/delete', requireAdmin, async (req, res) => {
+    const body = (req.body || {}) as {
+      source?: string;
+      table?: string;
+      keys?: Array<Record<string, string | number>>;
+    };
+    const source = body.source === 'supabase' ? 'supabase' : 'sqlite';
+    const table = typeof body.table === 'string' ? body.table.trim() : '';
+    const keys = Array.isArray(body.keys) ? body.keys : [];
+    const result = await cloud.deleteDatabaseTableRows({
+      source,
+      table,
+      keys
+    });
+    res.status(result.ok ? 200 : 400).json(result);
+  });
+
   // Super Admin Server & API Control Center APIs
   app.get('/api/admin/servers', requireAdmin, (_req, res) => {
     res.json(cloud.getServersAndApisReport(PORT));
@@ -1280,6 +1358,21 @@ async function startServer() {
   // Explicit 404 for unknown API or missing uploaded media paths so SPA fallback never intercepts them
   app.all('/api/*', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found.' });
+  });
+  app.get('/uploads/:fileName', async (req, res) => {
+    try {
+      const recovered = await cloud.resolveMediaBlob(req.params.fileName);
+      if (!recovered) {
+        res.status(404).json({ error: 'Media file not found.' });
+        return;
+      }
+      res.setHeader('Content-Type', recovered.mimeType);
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.setHeader('X-Media-Recovered', recovered.source);
+      res.send(recovered.buffer);
+    } catch {
+      res.status(404).json({ error: 'Media file not found.' });
+    }
   });
   app.use('/uploads', (_req, res) => {
     res.status(404).json({ error: 'Media file not found.' });

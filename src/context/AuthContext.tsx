@@ -11,6 +11,7 @@ import {
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   DocumentData,
   getDoc,
@@ -145,6 +146,7 @@ interface AuthContextType {
     paymentStatus?: Order['paymentStatus']
   ) => Promise<void>;
   updateOrderDetails: (orderId: string, updates: UpdateOrderDetailsInput) => Promise<void>;
+  updateOrderProofImage: (orderId: string, proofImageUrl: string) => Promise<void>;
   assignOrderToDelivery: (
     orderId: string,
     deliveryUid: string,
@@ -1027,6 +1029,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const updateOrderProofImage = async (
+    orderId: string,
+    proofImageUrl: string
+  ): Promise<void> => {
+    if (!isAdmin || !firebaseUser) {
+      throw new Error('Only store administrators can update order proof photos.');
+    }
+    const cleanUrl = proofImageUrl.trim().slice(0, 500);
+    try {
+      await updateDoc(doc(db, 'orders', orderId), {
+        proofImageUrl: cleanUrl ? cleanUrl : deleteField(),
+        updatedAt: serverTimestamp()
+      });
+      setLiveOrdersWindow((prev) =>
+        prev.map((o) =>
+          o.id === orderId ? { ...o, proofImageUrl: cleanUrl || undefined } : o
+        )
+      );
+      setExtraOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId ? { ...o, proofImageUrl: cleanUrl || undefined } : o
+        )
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `orders/${orderId}`);
+    }
+  };
+
   const assignOrderToDelivery = async (
     orderId: string,
     deliveryUid: string,
@@ -1262,17 +1292,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let deletedProofFilesCount = 0;
     try {
       const token = await firebaseUser.getIdToken();
-      const proofImageUrls = options.deleteProofPhotos
-        ? targetOrders
-            .map((o) => o.proofImageUrl || '')
-            .filter((u) => typeof u === 'string' && u.includes('/uploads/proof_'))
-        : [];
       const res = await adminApiFetch('/api/admin/orders/delete-history', token, {
         method: 'POST',
         body: JSON.stringify({
           orderIds: targetIds,
           deleteLedgerEntries: Boolean(options.deleteLedgerEntries),
-          proofImageUrls
+          proofImageUrls: []
         })
       });
       if (res.ok) {
@@ -1338,6 +1363,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         placeOrder,
         updateOrderStatus,
         updateOrderDetails,
+        updateOrderProofImage,
         assignOrderToDelivery,
         previewOrdersForDateDeletion,
         deleteOrdersManually,

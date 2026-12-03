@@ -17,9 +17,8 @@ import {
   where,
   writeBatch
 } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
-  adminApiFetch,
   apiFetch,
   invalidateCatalogCache,
   refreshRuntimeServerNodes
@@ -684,33 +683,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
-  const cleanupRemovedUploadUrls = useCallback((candidateUrls: string[]) => {
-    const uploadUrls = Array.from(
-      new Set(
-        candidateUrls
-          .map((u) => (typeof u === 'string' ? u.trim() : ''))
-          .filter((u) => u.includes('/uploads/'))
-      )
-    );
-    if (uploadUrls.length === 0) return;
-    const currentUser = auth.currentUser;
-    if (!currentUser) return;
-    void currentUser
-      .getIdToken()
-      .then((idToken) =>
-        adminApiFetch('/api/admin/media/delete', idToken, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ urls: uploadUrls })
-        })
-      )
-      .catch(() => {});
-  }, []);
-
+  // Saved & uploaded images are preserved on storage even if unlinked or edited;
+  // deletion from app storage happens exclusively inside Images Control Center.
   const updateProduct = async (id: string, updates: Partial<Product>): Promise<void> => {
     const existing = products.find((p) => p.id === id);
     if (!existing) return;
-    const oldImages = sanitizeProductImages(existing.images, existing.image);
     const rawGallery =
       updates.images !== undefined
         ? sanitizeProductImages(updates.images, updates.image ?? existing.image)
@@ -748,15 +725,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (!isBootstrappedAdmin) {
         setProducts((prev) => prev.map((p) => (p.id === id ? updatedProduct : p)));
       }
-      const otherUsed = new Set(
-        products
-          .filter((p) => p.id !== id)
-          .flatMap((p) => sanitizeProductImages(p.images, p.image))
-      );
-      const removedImages = oldImages.filter(
-        (u) => !normalizedImages.includes(u) && !otherUsed.has(u)
-      );
-      cleanupRemovedUploadUrls(removedImages);
       invalidateCatalogCache();
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `products/${id}`);
@@ -764,22 +732,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const deleteProduct = async (id: string): Promise<void> => {
-    const target = products.find((p) => p.id === id);
     try {
       await deleteDoc(doc(db, 'products', id));
       if (!isBootstrappedAdmin) {
         setProducts((prev) => prev.filter((p) => p.id !== id));
-      }
-      if (target) {
-        const otherUsed = new Set(
-          products
-            .filter((p) => p.id !== id)
-            .flatMap((p) => sanitizeProductImages(p.images, p.image))
-        );
-        const targetUrls = sanitizeProductImages(target.images, target.image).filter(
-          (u) => !otherUsed.has(u)
-        );
-        cleanupRemovedUploadUrls(targetUrls);
       }
       invalidateCatalogCache();
     } catch (error) {
@@ -935,10 +891,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (!isBootstrappedAdmin) {
         setCoupons((prev) => prev.map((c) => (c.code === code ? merged : c)));
       }
-      if (existing.image && existing.image !== cleanImage) {
-        const stillUsed = coupons.some((c) => c.code !== code && c.image === existing.image);
-        if (!stillUsed) cleanupRemovedUploadUrls([existing.image]);
-      }
       invalidateCatalogCache();
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `coupons/${code}`);
@@ -946,15 +898,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const deleteCoupon = async (code: string): Promise<void> => {
-    const target = coupons.find((c) => c.code === code);
     try {
       await deleteDoc(doc(db, 'coupons', code));
       if (!isBootstrappedAdmin) {
         setCoupons((prev) => prev.filter((c) => c.code !== code));
-      }
-      if (target?.image) {
-        const stillUsed = coupons.some((c) => c.code !== code && c.image === target.image);
-        if (!stillUsed) cleanupRemovedUploadUrls([target.image]);
       }
       invalidateCatalogCache();
     } catch (error) {
@@ -1076,10 +1023,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const merged: StoreBanner = { ...clean, id };
         setBanners((prev) => sortBannersList(prev.map((b) => (b.id === id ? merged : b))));
       }
-      if (existing.imageUrl && existing.imageUrl !== clean.imageUrl) {
-        const stillUsed = banners.some((b) => b.id !== id && b.imageUrl === existing.imageUrl);
-        if (!stillUsed) cleanupRemovedUploadUrls([existing.imageUrl]);
-      }
       invalidateCatalogCache();
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `banners/${id}`);
@@ -1087,15 +1030,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const deleteBanner = async (id: string): Promise<void> => {
-    const target = banners.find((b) => b.id === id);
     try {
       await deleteDoc(doc(db, 'banners', id));
       if (!isBootstrappedAdmin) {
         setBanners((prev) => prev.filter((b) => b.id !== id));
-      }
-      if (target?.imageUrl) {
-        const stillUsed = banners.some((b) => b.id !== id && b.imageUrl === target.imageUrl);
-        if (!stillUsed) cleanupRemovedUploadUrls([target.imageUrl]);
       }
       invalidateCatalogCache();
     } catch (error) {

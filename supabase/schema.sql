@@ -131,3 +131,21 @@ CREATE POLICY "Service role full access on catalog_snapshot"
   FOR ALL
   USING ((auth.jwt() ->> 'role') = 'service_role')
   WITH CHECK ((auth.jwt() ->> 'role') = 'service_role');
+
+CREATE TABLE IF NOT EXISTS public.media_blobs (
+  file_name TEXT PRIMARY KEY,
+  mime_type TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  data_base64 TEXT NOT NULL,
+  prefix TEXT NOT NULL DEFAULT 'product',
+  updated_at BIGINT NOT NULL
+);
+
+ALTER TABLE public.media_blobs ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Service role full access on media_blobs" ON public.media_blobs;
+CREATE POLICY "Service role full access on media_blobs"
+  ON public.media_blobs
+  FOR ALL
+  USING ((auth.jwt() ->> 'role') = 'service_role')
+  WITH CHECK ((auth.jwt() ->> 'role') = 'service_role');
